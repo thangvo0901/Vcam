@@ -18,6 +18,7 @@ static NSString *const kVCAMKeyCloudSyncEnabled   = @"com.vcam.cfg.cloudSyncEnab
 static NSString *const kVCAMKeyCloudServerURL     = @"com.vcam.cfg.cloudServerURL";
 static NSString *const kVCAMKeyCloudDeviceId      = @"com.vcam.cfg.cloudDeviceId";
 static NSString *const kVCAMKeyLanguage           = @"com.vcam.cfg.language";
+static NSString *const kVCAMDefaultCloudServerURL = @"https://vcam-cloud-relay.thangvo0901.workers.dev";
 static NSString *const kVCAMKeyButtonPosX         = @"com.vcam.cfg.buttonPosX";
 static NSString *const kVCAMKeyButtonPosY         = @"com.vcam.cfg.buttonPosY";
 
@@ -100,7 +101,8 @@ static NSString *const kVCAMKeyButtonPosY         = @"com.vcam.cfg.buttonPosY";
         _cloudSyncEnabled = [defaults boolForKey:kVCAMKeyCloudSyncEnabled];
     }
 
-    _cloudServerURL = [[defaults stringForKey:kVCAMKeyCloudServerURL] copy];
+    NSString *savedCloudURL = [defaults stringForKey:kVCAMKeyCloudServerURL];
+    _cloudServerURL = (savedCloudURL.length > 0) ? [savedCloudURL copy] : kVCAMDefaultCloudServerURL;
     NSString *savedDevId = [defaults stringForKey:kVCAMKeyCloudDeviceId];
     if (savedDevId.length > 0) {
         _cloudDeviceId = [savedDevId copy];
