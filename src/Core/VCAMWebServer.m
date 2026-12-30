@@ -383,7 +383,6 @@ static NSDictionary<NSString *, NSString *> *VCAMParseQueryString(NSString *quer
         @"scaleMode": @(cfg.scaleMode),
         @"rotationMode": @(cfg.rotationMode),
         @"mirrorMode": @(cfg.mirrorMode),
-        @"showFloatingButton": @(cfg.showFloatingButton),
         @"language": @(cfg.language),
         @"cameraPosition": camStr,
         @"cameraRunning": @(state.cameraRunning),
@@ -493,7 +492,6 @@ static NSDictionary<NSString *, NSString *> *VCAMParseQueryString(NSString *quer
         if (json[@"scaleMode"])          cfg.scaleMode = (VCAMScaleMode)[json[@"scaleMode"] integerValue];
         if (json[@"rotationMode"])       cfg.rotationMode = (VCAMRotationMode)[json[@"rotationMode"] integerValue];
         if (json[@"mirrorMode"])         cfg.mirrorMode = (VCAMMirrorMode)[json[@"mirrorMode"] integerValue];
-        if (json[@"showFloatingButton"]) cfg.showFloatingButton = [json[@"showFloatingButton"] boolValue];
         if (json[@"language"])           cfg.language = (VCAMLanguage)[json[@"language"] integerValue];
 
         [self sendJSON:@{@"ok": @YES, @"status": [self currentStatusDictionary]} statusCode:200 onSocket:sock];

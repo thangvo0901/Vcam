@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import <CoreGraphics/CoreGraphics.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -52,9 +53,9 @@ FOUNDATION_EXPORT NSNotificationName const VCAMMediaSourceDidChangeNotification;
 @property (nonatomic, assign) VCAMScaleMode scaleMode;
 @property (nonatomic, assign) VCAMRotationMode rotationMode;
 @property (nonatomic, assign) VCAMMirrorMode mirrorMode;
-@property (nonatomic, assign) BOOL showFloatingButton;
 @property (nonatomic, assign) BOOL webServerEnabled;
 @property (nonatomic, assign) VCAMLanguage language;
+@property (nonatomic, assign) CGPoint floatingButtonPosition; // (-1, -1) means default position
 
 /// Returns YES if enabled AND a valid media source (existing file or non-empty URL) is configured.
 @property (nonatomic, readonly) BOOL isEffectivelyActive;

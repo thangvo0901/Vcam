@@ -1,4 +1,5 @@
 #import "VCAMConfig.h"
+#import <UIKit/UIKit.h>
 #import <os/lock.h>
 
 NSNotificationName const VCAMConfigDidChangeNotification = @"com.vcam.notification.configDidChange";
@@ -11,9 +12,10 @@ static NSString *const kVCAMKeyStreamURL          = @"com.vcam.cfg.streamURL";
 static NSString *const kVCAMKeyScaleMode          = @"com.vcam.cfg.scaleMode";
 static NSString *const kVCAMKeyRotationMode       = @"com.vcam.cfg.rotationMode";
 static NSString *const kVCAMKeyMirrorMode         = @"com.vcam.cfg.mirrorMode";
-static NSString *const kVCAMKeyShowFloatingButton = @"com.vcam.cfg.showFloatingButton";
 static NSString *const kVCAMKeyWebServerEnabled   = @"com.vcam.cfg.webServerEnabled";
 static NSString *const kVCAMKeyLanguage           = @"com.vcam.cfg.language";
+static NSString *const kVCAMKeyButtonPosX         = @"com.vcam.cfg.buttonPosX";
+static NSString *const kVCAMKeyButtonPosY         = @"com.vcam.cfg.buttonPosY";
 
 @implementation VCAMConfig {
     os_unfair_lock _lock;
@@ -24,9 +26,9 @@ static NSString *const kVCAMKeyLanguage           = @"com.vcam.cfg.language";
     VCAMScaleMode _scaleMode;
     VCAMRotationMode _rotationMode;
     VCAMMirrorMode _mirrorMode;
-    BOOL _showFloatingButton;
     BOOL _webServerEnabled;
     VCAMLanguage _language;
+    CGPoint _floatingButtonPosition;
     NSString *_storageDir;
 }
 
@@ -76,13 +78,14 @@ static NSString *const kVCAMKeyLanguage           = @"com.vcam.cfg.language";
     _rotationMode = (VCAMRotationMode)[defaults integerForKey:kVCAMKeyRotationMode];
     _mirrorMode = (VCAMMirrorMode)[defaults integerForKey:kVCAMKeyMirrorMode];
 
-    if ([defaults objectForKey:kVCAMKeyShowFloatingButton] == nil) {
-        _showFloatingButton = YES;
-    } else {
-        _showFloatingButton = [defaults boolForKey:kVCAMKeyShowFloatingButton];
-    }
-
     _webServerEnabled = [defaults boolForKey:kVCAMKeyWebServerEnabled];
+
+    if ([defaults objectForKey:kVCAMKeyButtonPosX] != nil && [defaults objectForKey:kVCAMKeyButtonPosY] != nil) {
+        _floatingButtonPosition = CGPointMake((CGFloat)[defaults doubleForKey:kVCAMKeyButtonPosX],
+                                              (CGFloat)[defaults doubleForKey:kVCAMKeyButtonPosY]);
+    } else {
+        _floatingButtonPosition = CGPointMake(-1.0, -1.0);
+    }
 
     if ([defaults objectForKey:kVCAMKeyLanguage] == nil) {
         NSString *preferred = NSLocale.preferredLanguages.firstObject ?: @"en";
@@ -232,22 +235,6 @@ static NSString *const kVCAMKeyLanguage           = @"com.vcam.cfg.language";
     [self notifyConfigChanged:NO];
 }
 
-- (BOOL)showFloatingButton {
-    os_unfair_lock_lock(&_lock);
-    BOOL val = _showFloatingButton;
-    os_unfair_lock_unlock(&_lock);
-    return val;
-}
-
-- (void)setShowFloatingButton:(BOOL)showFloatingButton {
-    os_unfair_lock_lock(&_lock);
-    _showFloatingButton = showFloatingButton;
-    os_unfair_lock_unlock(&_lock);
-
-    [[NSUserDefaults standardUserDefaults] setBool:showFloatingButton forKey:kVCAMKeyShowFloatingButton];
-    [self notifyConfigChanged:NO];
-}
-
 - (BOOL)webServerEnabled {
     os_unfair_lock_lock(&_lock);
     BOOL val = _webServerEnabled;
@@ -266,6 +253,23 @@ static NSString *const kVCAMKeyLanguage           = @"com.vcam.cfg.language";
 
     [[NSUserDefaults standardUserDefaults] setBool:webServerEnabled forKey:kVCAMKeyWebServerEnabled];
     [self notifyConfigChanged:NO];
+}
+
+- (CGPoint)floatingButtonPosition {
+    os_unfair_lock_lock(&_lock);
+    CGPoint p = _floatingButtonPosition;
+    os_unfair_lock_unlock(&_lock);
+    return p;
+}
+
+- (void)setFloatingButtonPosition:(CGPoint)pos {
+    os_unfair_lock_lock(&_lock);
+    _floatingButtonPosition = pos;
+    os_unfair_lock_unlock(&_lock);
+
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    [defaults setDouble:(double)pos.x forKey:kVCAMKeyButtonPosX];
+    [defaults setDouble:(double)pos.y forKey:kVCAMKeyButtonPosY];
 }
 
 - (VCAMLanguage)language {
@@ -505,8 +509,7 @@ static NSString *const kVCAMKeyLanguage           = @"com.vcam.cfg.language";
             @"mirror_h":           @[ @"Ngang", @"H-Flip" ],
             @"mirror_v":           @[ @"Dọc", @"V-Flip" ],
 
-            @"show_float_btn":     @[ @"Hiện nút nổi điều khiển", @"Show Floating Button" ],
-            @"float_hint":         @[ @"Chạm giữ nút nổi để bật/tắt nhanh. Nếu ẩn nút nổi, chạm đúp 3 ngón tay lên màn hình để mở lại bảng điều khiển.", @"Long-press the floating button to quick-toggle. If hidden, double-tap anywhere with 3 fingers to reopen this panel." ],
+            @"float_hint":         @[ @"Chạm nút camera (VCAM) để mở bảng điều khiển. Nhấn giữ nút camera để bật/tắt nhanh. Kéo nút để di chuyển tự do tới vị trí bất kỳ trên màn hình.", @"Tap the VCAM button to open controls. Long-press it to quick-toggle ON/OFF. Drag it freely anywhere on screen." ],
             @"language_label":     @[ @"Ngôn ngữ", @"Language" ],
 
             @"import_error_title": @[ @"Lỗi tải tệp", @"Import Error" ],

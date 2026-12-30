@@ -1,8 +1,8 @@
-# VCAM - Modern Virtual Camera Tweak for RootHide & Rootless (Dopamine iOS 15 - 26)
+# VCAM - Modern Virtual Camera Tweak for RootHide, Rootless & Rootful (iOS 15 - 26, iPhone SE 2 arm64/arm64e)
 # Usage:
-#   make package                  -> Build for RootHide (default)
-#   make SCHEME=rootless package  -> Build for standard Rootless (Dopamine / Palera1n)
-#   make FINALPACKAGE=1 package   -> Release build (stripped, optimized)
+#   make SCHEME=roothide FINALPACKAGE=1 package  -> Dopamine RootHide (iphoneos-arm64e.deb)
+#   make SCHEME=rootless FINALPACKAGE=1 package  -> Dopamine Rootless (iphoneos-arm64.deb)
+#   make SCHEME=rootful  FINALPACKAGE=1 package  -> Classic Rootful   (iphoneos-arm.deb)
 
 SCHEME ?= roothide
 
@@ -10,12 +10,18 @@ ifeq ($(SCHEME),rootless)
     THEOS_PACKAGE_SCHEME = rootless
     VCAM_SCHEME_MACRO = -DVCAM_SCHEME_ROOTLESS=1
     VCAM_EXTRA_LDFLAGS = -Wl,-rpath,/var/jb/Library/Frameworks -Wl,-rpath,/var/jb/usr/lib
+else ifeq ($(SCHEME),rootful)
+    THEOS_PACKAGE_SCHEME =
+    VCAM_SCHEME_MACRO = -DVCAM_SCHEME_ROOTFUL=1
+    VCAM_EXTRA_LDFLAGS = -Wl,-rpath,/Library/Frameworks -Wl,-rpath,/usr/lib
 else
     THEOS_PACKAGE_SCHEME = roothide
     VCAM_SCHEME_MACRO = -DVCAM_SCHEME_ROOTHIDE=1
     VCAM_EXTRA_LDFLAGS = -Wl,-rpath,@loader_path/.jbroot/Library/Frameworks -Wl,-rpath,@loader_path/.jbroot/usr/lib
 endif
 
+# FAT arm64 + arm64e is required on A12+ (including iPhone SE 2 A13):
+# App Store apps run arm64 slice, Apple system apps (Camera/Safari) run arm64e slice.
 export ARCHS = arm64 arm64e
 export TARGET = iphone:clang:latest:15.0
 
