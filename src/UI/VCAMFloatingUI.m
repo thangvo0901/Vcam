@@ -821,7 +821,7 @@
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:panel];
     nav.modalPresentationStyle = UIModalPresentationPageSheet;
     nav.presentationController.delegate = self;
-    if (@available(iOS 15.0, *)) {
+    if ([nav respondsToSelector:@selector(sheetPresentationController)]) {
         UISheetPresentationController *sheet = nav.sheetPresentationController;
         if (sheet) {
             sheet.detents = @[

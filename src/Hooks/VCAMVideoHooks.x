@@ -37,10 +37,8 @@ static const void *kVCAMDisplayLinkProxyKey = &kVCAMDisplayLinkProxyKey;
 
 static CGFloat VCAMRotationAngleForConnection(AVCaptureConnection *connection) {
     if (!connection) return 90.0;
-    if (@available(iOS 17.0, *)) {
-        if ([connection respondsToSelector:@selector(videoRotationAngle)]) {
-            return connection.videoRotationAngle;
-        }
+    if ([connection respondsToSelector:@selector(videoRotationAngle)]) {
+        return connection.videoRotationAngle;
     }
     #pragma clang diagnostic push
     #pragma clang diagnostic ignored "-Wdeprecated-declarations"
@@ -57,17 +55,15 @@ static CGFloat VCAMRotationAngleForConnection(AVCaptureConnection *connection) {
 static void VCAMEnqueueSampleOnDisplayLayer(AVSampleBufferDisplayLayer *displayLayer, CMSampleBufferRef sampleBuffer) {
     if (!displayLayer || !sampleBuffer) return;
 
-    if (@available(iOS 17.0, *)) {
-        if ([displayLayer respondsToSelector:@selector(sampleBufferRenderer)]) {
-            AVSampleBufferVideoRenderer *renderer = displayLayer.sampleBufferRenderer;
-            if (renderer.status == AVQueuedSampleBufferRenderingStatusFailed) {
-                [renderer flush];
-            }
-            if (renderer.isReadyForMoreMediaData) {
-                [renderer enqueueSampleBuffer:sampleBuffer];
-            }
-            return;
+    if ([displayLayer respondsToSelector:@selector(sampleBufferRenderer)]) {
+        AVSampleBufferVideoRenderer *renderer = displayLayer.sampleBufferRenderer;
+        if (renderer.status == AVQueuedSampleBufferRenderingStatusFailed) {
+            [renderer flush];
         }
+        if (renderer.isReadyForMoreMediaData) {
+            [renderer enqueueSampleBuffer:sampleBuffer];
+        }
+        return;
     }
 
     #pragma clang diagnostic push
@@ -83,11 +79,9 @@ static void VCAMEnqueueSampleOnDisplayLayer(AVSampleBufferDisplayLayer *displayL
 
 static void VCAMFlushDisplayLayer(AVSampleBufferDisplayLayer *displayLayer) {
     if (!displayLayer) return;
-    if (@available(iOS 17.0, *)) {
-        if ([displayLayer respondsToSelector:@selector(sampleBufferRenderer)]) {
-            [displayLayer.sampleBufferRenderer flushWithRemovalOfDisplayedImage:YES completionHandler:nil];
-            return;
-        }
+    if ([displayLayer respondsToSelector:@selector(sampleBufferRenderer)]) {
+        [displayLayer.sampleBufferRenderer flushWithRemovalOfDisplayedImage:YES completionHandler:nil];
+        return;
     }
     #pragma clang diagnostic push
     #pragma clang diagnostic ignored "-Wdeprecated-declarations"
@@ -111,7 +105,7 @@ static void VCAMFlushDisplayLayer(AVSampleBufferDisplayLayer *displayLayer) {
     if (self) {
         _previewLayer = previewLayer;
         _displayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(onTick:)];
-        if (@available(iOS 15.0, *)) {
+        if ([_displayLink respondsToSelector:@selector(setPreferredFrameRateRange:)]) {
             _displayLink.preferredFrameRateRange = CAFrameRateRangeMake(24, 60, 30);
         }
         [_displayLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];

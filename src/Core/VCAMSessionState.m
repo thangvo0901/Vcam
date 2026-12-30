@@ -178,7 +178,7 @@
             if (scene.activationState == UISceneActivationStateForegroundActive &&
                 [scene isKindOfClass:[UIWindowScene class]]) {
                 UIWindowScene *ws = (UIWindowScene *)scene;
-                if (@available(iOS 16.0, *)) {
+                if ([ws respondsToSelector:@selector(effectiveGeometry)]) {
                     orientation = ws.effectiveGeometry.interfaceOrientation;
                 } else {
                     #pragma clang diagnostic push
