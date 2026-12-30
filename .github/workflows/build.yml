@@ -115,6 +115,9 @@ jobs:
         with:
           path: repo_site
 
+      - name: Wait for GitHub artifact replication
+        run: sleep 8
+
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
