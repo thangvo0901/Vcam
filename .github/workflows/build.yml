@@ -11,7 +11,7 @@ on:
 jobs:
   build:
     name: Build (${{ matrix.scheme }})
-    runs-on: macos-latest
+    runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
       matrix:
@@ -21,21 +21,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Theos build dependencies
+      - name: Install Linux Theos build dependencies
         run: |
-          brew install ldid dpkg xz zstd
+          sudo apt-get update
+          sudo apt-get install -y build-essential fakeroot rsync curl perl git libxml2 libtinfo5 xz-utils zstd dpkg
 
-      - name: Setup RootHide-compatible Theos & latest Xcode iOS SDK
+      - name: Setup RootHide Theos, Linux iOS Toolchain & iOS 16.5 SDK
         run: |
-          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-          git clone --recursive --depth=1 https://github.com/roothide/theos.git "$HOME/theos"
-          mkdir -p "$HOME/theos/sdks"
-          SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
-          SDK_VER="$(xcrun --sdk iphoneos --show-sdk-version)"
-          echo "Using Xcode iOS SDK ${SDK_VER} at ${SDK_PATH}"
-          ln -sfn "${SDK_PATH}" "$HOME/theos/sdks/iPhoneOS${SDK_VER}.sdk"
-          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
-          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+          THEOS_DIR="$HOME/theos"
+          git clone --recursive --depth=1 https://github.com/roothide/theos.git "$THEOS_DIR"
+          mkdir -p "$THEOS_DIR/toolchain" "$THEOS_DIR/sdks"
+          curl -fsSL "https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz" | tar -xJf - -C "$THEOS_DIR/toolchain/"
+          curl -fsSL "https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS16.5.sdk.tar.xz" | tar -xJf - -C "$THEOS_DIR/sdks/"
+          echo "THEOS=$THEOS_DIR" >> "$GITHUB_ENV"
 
       - name: Compile & package (.deb) for ${{ matrix.scheme }}
         run: |

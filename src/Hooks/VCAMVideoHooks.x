@@ -7,6 +7,26 @@
 #import "VCAMSessionState.h"
 #import "VCAMFrameProvider.h"
 
+// Forward declarations so the tweak compiles cleanly on iOS 16.x SDKs
+// while invoking native iOS 17-26 APIs dynamically at runtime.
+#ifndef __IPHONE_17_0
+@interface AVCaptureConnection (VCAMiOS17Compat)
+@property (nonatomic, readonly) CGFloat videoRotationAngle;
+@end
+
+@interface AVSampleBufferVideoRenderer : NSObject
+@property (readonly) AVQueuedSampleBufferRenderingStatus status;
+@property (readonly, getter=isReadyForMoreMediaData) BOOL readyForMoreMediaData;
+- (void)enqueueSampleBuffer:(CMSampleBufferRef)sampleBuffer;
+- (void)flush;
+- (void)flushWithRemovalOfDisplayedImage:(BOOL)removeDisplayedImage completionHandler:(void (^ _Nullable)(void))handler;
+@end
+
+@interface AVSampleBufferDisplayLayer (VCAMiOS17Compat)
+@property (nonatomic, readonly) AVSampleBufferVideoRenderer *sampleBufferRenderer;
+@end
+#endif
+
 static os_unfair_lock gDelegateHookLock = OS_UNFAIR_LOCK_INIT;
 static NSMutableDictionary<NSString *, NSValue *> *gOriginalVideoOutputIMPs = nil;
 
