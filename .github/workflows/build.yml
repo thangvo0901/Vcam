@@ -1,0 +1,58 @@
+name: Build VCAM (.deb RootHide & Rootless)
+
+on:
+  push:
+    branches: [ "main", "master" ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build (${{ matrix.scheme }})
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        scheme: [ roothide, rootless ]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Theos build dependencies
+        run: |
+          brew install ldid dpkg xz zstd
+
+      - name: Setup RootHide-compatible Theos & latest Xcode iOS SDK
+        run: |
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          git clone --recursive --depth=1 https://github.com/roothide/theos.git "$HOME/theos"
+          mkdir -p "$HOME/theos/sdks"
+          SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
+          SDK_VER="$(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "Using Xcode iOS SDK ${SDK_VER} at ${SDK_PATH}"
+          ln -sfn "${SDK_PATH}" "$HOME/theos/sdks/iPhoneOS${SDK_VER}.sdk"
+          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
+          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+
+      - name: Compile & package (.deb) for ${{ matrix.scheme }}
+        run: |
+          make clean
+          make SCHEME=${{ matrix.scheme }} FINALPACKAGE=1 package
+          ls -lh packages/
+
+      - name: Upload .deb artifact (${{ matrix.scheme }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: VCAM-${{ matrix.scheme }}-deb
+          path: packages/*.deb
+          if-no-files-found: error
+
+      - name: Upload raw .dylib artifact (${{ matrix.scheme }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: VCAM-${{ matrix.scheme }}-dylib
+          path: .theos/obj/VCAM.dylib
+          if-no-files-found: warn
