@@ -178,14 +178,15 @@
             if (scene.activationState == UISceneActivationStateForegroundActive &&
                 [scene isKindOfClass:[UIWindowScene class]]) {
                 UIWindowScene *ws = (UIWindowScene *)scene;
+                #pragma clang diagnostic push
+                #pragma clang diagnostic ignored "-Wunguarded-availability-new"
+                #pragma clang diagnostic ignored "-Wdeprecated-declarations"
                 if ([ws respondsToSelector:@selector(effectiveGeometry)]) {
                     orientation = ws.effectiveGeometry.interfaceOrientation;
                 } else {
-                    #pragma clang diagnostic push
-                    #pragma clang diagnostic ignored "-Wdeprecated-declarations"
                     orientation = ws.interfaceOrientation;
-                    #pragma clang diagnostic pop
                 }
+                #pragma clang diagnostic pop
                 break;
             }
         }
