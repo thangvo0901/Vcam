@@ -32,6 +32,13 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable CMSampleBufferRef)copyPreviewSampleBufferForSize:(CGSize)targetSize
                                               cameraPosition:(AVCaptureDevicePosition)cameraPosition CF_RETURNS_RETAINED;
 
+/// Non-blocking async preview render for CADisplayLink (never blocks the main thread).
+/// Automatically drops overlapping ticks if a render is already in flight.
+/// The completion block is invoked on a background queue; caller MUST NOT CFRelease sampleBuffer.
+- (void)renderPreviewSampleBufferAsyncForSize:(CGSize)targetSize
+                               cameraPosition:(AVCaptureDevicePosition)cameraPosition
+                                   completion:(void (^)(CMSampleBufferRef _Nullable sampleBuffer))completion;
+
 /// Renders a replacement CVPixelBuffer matching the specified dimensions & pixel format (for PhotoHooks).
 /// Caller owns the returned CVPixelBufferRef (must CVPixelBufferRelease).
 - (nullable CVPixelBufferRef)copyReplacementPixelBufferWithWidth:(size_t)width

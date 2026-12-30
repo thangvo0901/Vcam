@@ -4,6 +4,7 @@
 #import <Metal/Metal.h>
 #import <ImageIO/ImageIO.h>
 #import <QuartzCore/QuartzCore.h>
+#import <os/lock.h>
 
 static CGImagePropertyOrientation VCAMOrientationFromAssetTransform(CGAffineTransform t) {
     // Normalize common 90-degree rotation transforms from AVAssetTrack.preferredTransform
@@ -93,6 +94,10 @@ static BOOL VCAMIsYUVPixelFormat(OSType fmt) {
 
     // Multi-key CVPixelBufferPool cache (prevents pool thrashing between preview & capture buffers)
     NSMutableDictionary<NSString *, VCAMPixelBufferPoolBox *> *_poolCache;
+
+    // Non-blocking guard for async preview ticks
+    os_unfair_lock _previewStateLock;
+    BOOL _previewRenderInFlight;
 }
 
 + (instancetype)shared {
@@ -127,6 +132,8 @@ static BOOL VCAMIsYUVPixelFormat(OSType fmt) {
         _streamOrientation = kCGImagePropertyOrientationUp;
         _videoFrameInterval = 1.0 / 30.0;
         _poolCache = [NSMutableDictionary dictionaryWithCapacity:4];
+        _previewStateLock = OS_UNFAIR_LOCK_INIT;
+        _previewRenderInFlight = NO;
 
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(handleMediaSourceDidChange:)
@@ -841,6 +848,82 @@ static BOOL VCAMIsYUVPixelFormat(OSType fmt) {
     }
 
     return outSample;
+}
+
+- (void)renderPreviewSampleBufferAsyncForSize:(CGSize)targetSize
+                               cameraPosition:(AVCaptureDevicePosition)cameraPosition
+                                   completion:(void (^)(CMSampleBufferRef _Nullable sampleBuffer))completion {
+    if (!completion || ![VCAMConfig shared].isEffectivelyActive) {
+        return;
+    }
+
+    os_unfair_lock_lock(&_previewStateLock);
+    if (_previewRenderInFlight) {
+        os_unfair_lock_unlock(&_previewStateLock);
+        return; // Drop tick immediately instead of queuing or blocking main thread
+    }
+    _previewRenderInFlight = YES;
+    os_unfair_lock_unlock(&_previewStateLock);
+
+    CGFloat w = (targetSize.width > 16) ? targetSize.width : 720.0;
+    CGFloat h = (targetSize.height > 16) ? targetSize.height : 1280.0;
+    CGFloat maxDim = 960.0;
+    if (MAX(w, h) > maxDim) {
+        CGFloat scale = maxDim / MAX(w, h);
+        w = floor(w * scale);
+        h = floor(h * scale);
+    }
+    size_t width = (size_t)MAX(2, ((NSInteger)w) & ~1);
+    size_t height = (size_t)MAX(2, ((NSInteger)h) & ~1);
+
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(_renderQueue, ^{
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        CMSampleBufferRef outSample = NULL;
+
+        if (strongSelf && [VCAMConfig shared].isEffectivelyActive) {
+            CVPixelBufferRef outPB = [strongSelf renderPixelBufferOnQueueWithWidth:width
+                                                                            height:height
+                                                                       pixelFormat:kCVPixelFormatType_32BGRA
+                                                                    cameraPosition:cameraPosition
+                                                           connectionRotationAngle:90.0
+                                                                connectionMirrored:NO
+                                                                   forPreviewLayer:YES];
+            if (outPB) {
+                CMVideoFormatDescriptionRef formatDesc = NULL;
+                if (CMVideoFormatDescriptionCreateForImageBuffer(kCFAllocatorDefault, outPB, &formatDesc) == noErr && formatDesc) {
+                    CMSampleTimingInfo timing = {
+                        .duration = CMTimeMake(1, 30),
+                        .presentationTimeStamp = CMClockGetTime(CMClockGetHostTimeClock()),
+                        .decodeTimeStamp = kCMTimeInvalid,
+                    };
+                    if (CMSampleBufferCreateReadyWithImageBuffer(kCFAllocatorDefault, outPB, formatDesc, &timing, &outSample) == noErr && outSample) {
+                        CFArrayRef attachments = CMSampleBufferGetSampleAttachmentsArray(outSample, true);
+                        if (attachments && CFArrayGetCount(attachments) > 0) {
+                            CFMutableDictionaryRef dict = (CFMutableDictionaryRef)CFArrayGetValueAtIndex(attachments, 0);
+                            CFDictionarySetValue(dict, kCMSampleAttachmentKey_DisplayImmediately, kCFBooleanTrue);
+                        }
+                    } else if (outSample) {
+                        CFRelease(outSample);
+                        outSample = NULL;
+                    }
+                    CFRelease(formatDesc);
+                }
+                CVPixelBufferRelease(outPB);
+            }
+        }
+
+        if (outSample) {
+            completion(outSample);
+            CFRelease(outSample);
+        }
+
+        if (strongSelf) {
+            os_unfair_lock_lock(&strongSelf->_previewStateLock);
+            strongSelf->_previewRenderInFlight = NO;
+            os_unfair_lock_unlock(&strongSelf->_previewStateLock);
+        }
+    });
 }
 
 - (nullable CVPixelBufferRef)copyReplacementPixelBufferWithWidth:(size_t)width

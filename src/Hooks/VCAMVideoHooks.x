@@ -172,12 +172,15 @@ static void VCAMFlushDisplayLayer(AVSampleBufferDisplayLayer *displayLayer) {
     }
 
     AVCaptureDevicePosition camPos = [VCAMSessionState shared].cameraPosition;
-    CMSampleBufferRef previewSample = [[VCAMFrameProvider shared] copyPreviewSampleBufferForSize:targetSize
-                                                                                  cameraPosition:camPos];
-    if (previewSample) {
-        VCAMEnqueueSampleOnDisplayLayer(overlay, previewSample);
-        CFRelease(previewSample);
-    }
+    __weak AVSampleBufferDisplayLayer *weakOverlay = overlay;
+    [[VCAMFrameProvider shared] renderPreviewSampleBufferAsyncForSize:targetSize
+                                                       cameraPosition:camPos
+                                                           completion:^(CMSampleBufferRef previewSample) {
+        AVSampleBufferDisplayLayer *strongOverlay = weakOverlay;
+        if (strongOverlay && previewSample) {
+            VCAMEnqueueSampleOnDisplayLayer(strongOverlay, previewSample);
+        }
+    }];
 }
 
 @end

@@ -5,6 +5,7 @@
 #import <UIKit/UIKit.h>
 #import <PhotosUI/PhotosUI.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <math.h>
 
 #pragma mark - Pass-Through Overlay Window (iOS 15 - 26 Multi-Scene Safe)
 
@@ -21,8 +22,7 @@
     UIView *btn = self.interactiveButtonView;
     if (btn && !btn.hidden && btn.alpha > 0.05) {
         CGPoint converted = [self convertPoint:point toView:btn];
-        // Slightly expand touch hit area by 6pt on each side for effortless tapping & dragging
-        if (CGRectContainsPoint(CGRectInset(btn.bounds, -6.0, -6.0), converted)) {
+        if (CGRectContainsPoint(CGRectInset(btn.bounds, -8.0, -8.0), converted)) {
             return YES;
         }
     }
@@ -36,11 +36,186 @@
     UIView *btn = self.interactiveButtonView;
     if (btn && !btn.hidden && btn.alpha > 0.05) {
         CGPoint converted = [self convertPoint:point toView:btn];
-        if (CGRectContainsPoint(CGRectInset(btn.bounds, -6.0, -6.0), converted)) {
+        if (CGRectContainsPoint(CGRectInset(btn.bounds, -8.0, -8.0), converted)) {
             return btn;
         }
     }
-    return nil; // Pass through all other touches to host app
+    return nil;
+}
+
+@end
+
+#pragma mark - Direct-Touch Draggable Floating Button (Zero Gesture Contention)
+
+@interface VCAMDraggableButton : UIView
+@property (nonatomic, strong, readonly) UIImageView *iconView;
+@property (nonatomic, strong, readonly) UIView *statusDot;
+@property (nonatomic, copy, nullable) void (^onTap)(void);
+@property (nonatomic, copy, nullable) void (^onLongPress)(void);
+@property (nonatomic, copy, nullable) void (^onDragEnded)(CGPoint finalCenter);
+@property (nonatomic, copy, nullable) void (^onInteractionBegan)(void);
+- (void)clampToSuperviewSafeArea;
+@end
+
+@implementation VCAMDraggableButton {
+    CGPoint _touchStartInSuperview;
+    CGPoint _centerAtTouchStart;
+    BOOL _hasMoved;
+    BOOL _didTriggerLongPress;
+    NSTimer *_longPressTimer;
+}
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        CGFloat size = frame.size.width;
+        self.userInteractionEnabled = YES;
+        self.multipleTouchEnabled = NO;
+        self.exclusiveTouch = YES;
+
+        self.layer.cornerRadius = size * 0.5;
+        self.layer.borderWidth = 1.25;
+        self.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.38].CGColor;
+        self.layer.shadowColor = [UIColor blackColor].CGColor;
+        self.layer.shadowOpacity = 0.42;
+        self.layer.shadowRadius = 6.0;
+        self.layer.shadowOffset = CGSizeMake(0, 2);
+
+        UIVisualEffectView *blur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
+        blur.frame = self.bounds;
+        blur.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        blur.layer.cornerRadius = size * 0.5;
+        blur.clipsToBounds = YES;
+        blur.userInteractionEnabled = NO;
+        [self addSubview:blur];
+
+        _iconView = [[UIImageView alloc] initWithFrame:CGRectInset(self.bounds, 12.0, 12.0)];
+        _iconView.contentMode = UIViewContentModeScaleAspectFit;
+        _iconView.tintColor = [UIColor whiteColor];
+        _iconView.userInteractionEnabled = NO;
+        [self addSubview:_iconView];
+
+        _statusDot = [[UIView alloc] initWithFrame:CGRectMake(size - 12.0, 3.0, 10.0, 10.0)];
+        _statusDot.layer.cornerRadius = 5.0;
+        _statusDot.layer.borderWidth = 1.5;
+        _statusDot.layer.borderColor = [UIColor colorWithWhite:0.0 alpha:0.65].CGColor;
+        _statusDot.userInteractionEnabled = NO;
+        [self addSubview:_statusDot];
+    }
+    return self;
+}
+
+- (void)dealloc {
+    [self cancelLongPressTimer];
+}
+
+- (void)cancelLongPressTimer {
+    if (_longPressTimer) {
+        [_longPressTimer invalidate];
+        _longPressTimer = nil;
+    }
+}
+
+- (void)clampToSuperviewSafeArea {
+    UIView *container = self.superview;
+    if (!container) return;
+
+    CGRect bounds = container.bounds;
+    if (bounds.size.width < 100.0 || bounds.size.height < 100.0) {
+        return;
+    }
+
+    UIEdgeInsets safe = container.safeAreaInsets;
+    CGFloat halfW = self.bounds.size.width * 0.5;
+    CGFloat halfH = self.bounds.size.height * 0.5;
+    CGFloat minX = safe.left + halfW + 6.0;
+    CGFloat maxX = MAX(minX, bounds.size.width - safe.right - halfW - 6.0);
+    CGFloat minY = safe.top + halfH + 6.0;
+    CGFloat maxY = MAX(minY, bounds.size.height - safe.bottom - halfH - 6.0);
+
+    CGPoint c = self.center;
+    c.x = MIN(MAX(c.x, minX), maxX);
+    c.y = MIN(MAX(c.y, minY), maxY);
+    self.center = c;
+}
+
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    UITouch *touch = touches.anyObject;
+    if (!touch || !self.superview) return;
+
+    _touchStartInSuperview = [touch locationInView:self.superview];
+    _centerAtTouchStart = self.center;
+    _hasMoved = NO;
+    _didTriggerLongPress = NO;
+
+    if (self.onInteractionBegan) {
+        self.onInteractionBegan();
+    }
+
+    [UIView animateWithDuration:0.12 animations:^{
+        self.alpha = 1.0;
+        self.transform = CGAffineTransformMakeScale(0.92, 0.92);
+    }];
+
+    [self cancelLongPressTimer];
+    __weak typeof(self) weakSelf = self;
+    _longPressTimer = [NSTimer scheduledTimerWithTimeInterval:0.45 repeats:NO block:^(NSTimer *timer) {
+        __strong typeof(weakSelf) s = weakSelf;
+        if (!s || s->_hasMoved) return;
+        s->_didTriggerLongPress = YES;
+        if (s.onLongPress) {
+            s.onLongPress();
+        }
+    }];
+    [[NSRunLoop mainRunLoop] addTimer:_longPressTimer forMode:NSRunLoopCommonModes];
+}
+
+- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    UITouch *touch = touches.anyObject;
+    if (!touch || !self.superview) return;
+
+    CGPoint cur = [touch locationInView:self.superview];
+    CGFloat dx = cur.x - _touchStartInSuperview.x;
+    CGFloat dy = cur.y - _touchStartInSuperview.y;
+
+    if (!_hasMoved && hypot(dx, dy) > 6.0) {
+        _hasMoved = YES;
+        [self cancelLongPressTimer];
+    }
+
+    if (_hasMoved) {
+        self.center = CGPointMake(_centerAtTouchStart.x + dx, _centerAtTouchStart.y + dy);
+        [self clampToSuperviewSafeArea];
+    }
+}
+
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [self cancelLongPressTimer];
+    [UIView animateWithDuration:0.15 animations:^{
+        self.transform = CGAffineTransformIdentity;
+    }];
+
+    if (_hasMoved) {
+        [self clampToSuperviewSafeArea];
+        if (self.onDragEnded) {
+            self.onDragEnded(self.center);
+        }
+    } else if (!_didTriggerLongPress) {
+        if (self.onTap) {
+            self.onTap();
+        }
+    }
+    _hasMoved = NO;
+    _didTriggerLongPress = NO;
+}
+
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [self cancelLongPressTimer];
+    [UIView animateWithDuration:0.15 animations:^{
+        self.transform = CGAffineTransformIdentity;
+    }];
+    _hasMoved = NO;
+    _didTriggerLongPress = NO;
 }
 
 @end
@@ -145,10 +320,10 @@
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     switch (section) {
-        case 0: return 3; // Enable switch, Live status, Current source
-        case 1: return 4; // Pick Video, Pick Image, Stream URL, Clear Source
-        case 2: return 3; // Scale, Rotation, Mirror
-        case 3: return [VCAMConfig shared].webServerEnabled ? 2 : 1; // LAN Web Server switch + URL row
+        case 0: return 3;
+        case 1: return 4;
+        case 2: return 3;
+        case 3: return [VCAMConfig shared].webServerEnabled ? 2 : 1;
         default: return 0;
     }
 }
@@ -330,7 +505,7 @@
         return cell;
     }
 
-    // Section 3: PC Web Control (LAN)
+    // Section 3: PC Web Control (Wi-Fi / USB)
     if (indexPath.row == 0) {
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
@@ -349,7 +524,7 @@
     NSString *urlStr = [VCAMWebServer shared].serverURLString;
     cell.textLabel.text = VCAMLoc(@"web_address");
     cell.detailTextLabel.text = urlStr ?: VCAMLoc(@"web_not_connected");
-    cell.detailTextLabel.font = [UIFont monospacedSystemFontOfSize:14 weight:UIFontWeightSemibold];
+    cell.detailTextLabel.font = [UIFont monospacedSystemFontOfSize:13 weight:UIFontWeightSemibold];
     cell.detailTextLabel.textColor = urlStr ? [UIColor systemBlueColor] : [UIColor systemOrangeColor];
     cell.imageView.image = [UIImage systemImageNamed:@"doc.on.doc"];
     cell.imageView.tintColor = [UIColor systemBlueColor];
@@ -416,7 +591,7 @@
     [[VCAMWebServer shared] syncWithConfig];
 }
 
-#pragma mark - Media Picking (PHPickerViewController - Zero Permission Crashes on iOS 15-26)
+#pragma mark - Media Picking (PHPickerViewController)
 
 - (void)presentMediaPickerForVideo:(BOOL)isVideo {
     _pickingVideo = isVideo;
@@ -514,9 +689,9 @@
 
 @end
 
-#pragma mark - Floating Camera Button Controller (Free Drag, Tap to Open, Long-Press Quick Toggle)
+#pragma mark - Self-Healing Floating Button Controller (Never Freezes, Never Disappears)
 
-@interface VCAMFloatingController : NSObject <UIAdaptivePresentationControllerDelegate, UIGestureRecognizerDelegate>
+@interface VCAMFloatingController : NSObject <UIAdaptivePresentationControllerDelegate>
 @property (class, readonly, strong) VCAMFloatingController *shared;
 - (void)start;
 @end
@@ -524,13 +699,11 @@
 @implementation VCAMFloatingController {
     VCAMOverlayWindow *_overlayWindow;
     UIViewController *_overlayRootVC;
-    UIView *_floatingPill;
-    UIImageView *_iconView;
-    UIView *_statusDot;
+    VCAMDraggableButton *_floatingPill;
     UILabel *_toastLabel;
     NSTimer *_idleDimTimer;
+    NSTimer *_watchdogTimer;
     BOOL _started;
-    BOOL _panelOpen;
     __weak UIWindow *_previousKeyWindow;
 }
 
@@ -547,31 +720,36 @@
     if (_started) return;
     _started = YES;
 
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(handleSceneActivated:)
-                                                 name:UISceneDidActivateNotification
-                                               object:nil];
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(handleAppActivated:)
-                                                 name:UIApplicationDidBecomeActiveNotification
-                                               object:nil];
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(handleConfigDidChange:)
-                                                 name:VCAMConfigDidChangeNotification
-                                               object:nil];
+    NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+    [nc addObserver:self selector:@selector(scheduleAttach) name:UISceneDidActivateNotification object:nil];
+    [nc addObserver:self selector:@selector(scheduleAttach) name:UIApplicationDidBecomeActiveNotification object:nil];
+    [nc addObserver:self selector:@selector(scheduleAttach) name:UIWindowDidBecomeVisibleNotification object:nil];
+    [nc addObserver:self selector:@selector(handleConfigDidChange:) name:VCAMConfigDidChangeNotification object:nil];
 
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        [self ensureOverlayAttached];
-    });
-}
-
-- (void)handleSceneActivated:(NSNotification *)note {
     dispatch_async(dispatch_get_main_queue(), ^{
         [self ensureOverlayAttached];
+        [self startWatchdogTimer];
     });
 }
 
-- (void)handleAppActivated:(NSNotification *)note {
+- (void)startWatchdogTimer {
+    if (_watchdogTimer) return;
+    __weak typeof(self) weakSelf = self;
+    _watchdogTimer = [NSTimer scheduledTimerWithTimeInterval:2.0 repeats:YES block:^(NSTimer *timer) {
+        __strong typeof(weakSelf) s = weakSelf;
+        if (!s) return;
+        [s ensureOverlayAttached];
+        // Self-heal key window if sheet was dismissed unexpectedly
+        if (s->_overlayWindow && s->_overlayRootVC &&
+            s->_overlayRootVC.presentedViewController == nil &&
+            s->_overlayWindow.isKeyWindow) {
+            [s restorePreviousKeyWindow];
+        }
+    }];
+    [[NSRunLoop mainRunLoop] addTimer:_watchdogTimer forMode:NSRunLoopCommonModes];
+}
+
+- (void)scheduleAttach {
     dispatch_async(dispatch_get_main_queue(), ^{
         [self ensureOverlayAttached];
     });
@@ -603,14 +781,14 @@
     if (!scene) return;
 
     CGRect sceneBounds = scene.coordinateSpace.bounds;
-    if (CGRectIsEmpty(sceneBounds)) {
-        sceneBounds = CGRectMake(0, 0, 375, 667);
+    if (sceneBounds.size.width < 100.0 || sceneBounds.size.height < 100.0) {
+        return; // Wait until scene has valid non-zero layout bounds
     }
 
     if (!_overlayWindow) {
         _overlayWindow = [[VCAMOverlayWindow alloc] initWithWindowScene:scene];
         _overlayWindow.frame = sceneBounds;
-        _overlayWindow.windowLevel = UIWindowLevelAlert + 50.0;
+        _overlayWindow.windowLevel = UIWindowLevelStatusBar + 100.0;
         _overlayWindow.backgroundColor = [UIColor clearColor];
         _overlayWindow.opaque = NO;
 
@@ -629,9 +807,16 @@
         }
         if (!CGRectEqualToRect(_overlayWindow.frame, sceneBounds)) {
             _overlayWindow.frame = sceneBounds;
+            _overlayRootVC.view.frame = _overlayWindow.bounds;
         }
-        _overlayWindow.hidden = NO;
-        [self clampFloatingPillToContainer];
+        if (_overlayWindow.hidden) {
+            _overlayWindow.hidden = NO;
+        }
+        if (_floatingPill.superview != _overlayRootVC.view) {
+            [_overlayRootVC.view addSubview:_floatingPill];
+        }
+        [_overlayRootVC.view bringSubviewToFront:_floatingPill];
+        [_floatingPill clampToSuperviewSafeArea];
     }
 
     [self updatePillAppearance];
@@ -643,87 +828,45 @@
     CGRect bounds = container.bounds;
     CGPoint saved = [VCAMConfig shared].floatingButtonPosition;
 
-    CGPoint startCenter;
-    if (saved.x >= 0.0 && saved.y >= 0.0) {
-        startCenter = saved;
-    } else {
-        startCenter = CGPointMake(MAX(32.0, bounds.size.width - size * 0.5 - 12.0),
-                                  MAX(120.0, bounds.size.height * 0.35));
-    }
+    BOOL savedValid = (saved.x >= 16.0 && saved.y >= 16.0 &&
+                       saved.x <= bounds.size.width - 16.0 &&
+                       saved.y <= bounds.size.height - 16.0);
 
-    _floatingPill = [[UIView alloc] initWithFrame:CGRectMake(0, 0, size, size)];
+    CGPoint startCenter = savedValid
+        ? saved
+        : CGPointMake(MAX(34.0, bounds.size.width - size * 0.5 - 12.0),
+                      MAX(120.0, bounds.size.height * 0.35));
+
+    _floatingPill = [[VCAMDraggableButton alloc] initWithFrame:CGRectMake(0, 0, size, size)];
     _floatingPill.center = startCenter;
-    _floatingPill.userInteractionEnabled = YES;
-    _floatingPill.layer.cornerRadius = size * 0.5;
-    _floatingPill.layer.borderWidth = 1.25;
-    _floatingPill.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.35].CGColor;
-    _floatingPill.layer.shadowColor = [UIColor blackColor].CGColor;
-    _floatingPill.layer.shadowOpacity = 0.4;
-    _floatingPill.layer.shadowRadius = 6.0;
-    _floatingPill.layer.shadowOffset = CGSizeMake(0, 2);
 
-    UIVisualEffectView *blur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
-    blur.frame = _floatingPill.bounds;
-    blur.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    blur.layer.cornerRadius = size * 0.5;
-    blur.clipsToBounds = YES;
-    blur.userInteractionEnabled = NO;
-    [_floatingPill addSubview:blur];
-
-    _iconView = [[UIImageView alloc] initWithFrame:CGRectInset(_floatingPill.bounds, 12, 12)];
-    _iconView.contentMode = UIViewContentModeScaleAspectFit;
-    _iconView.tintColor = [UIColor whiteColor];
-    _iconView.userInteractionEnabled = NO;
-    [_floatingPill addSubview:_iconView];
-
-    _statusDot = [[UIView alloc] initWithFrame:CGRectMake(size - 12, 3, 10, 10)];
-    _statusDot.layer.cornerRadius = 5.0;
-    _statusDot.layer.borderWidth = 1.5;
-    _statusDot.layer.borderColor = [UIColor colorWithWhite:0.0 alpha:0.65].CGColor;
-    _statusDot.userInteractionEnabled = NO;
-    [_floatingPill addSubview:_statusDot];
-
-    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handlePillTap:)];
-    tap.numberOfTapsRequired = 1;
-    tap.delegate = self;
-
-    UILongPressGestureRecognizer *longPress = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handlePillLongPress:)];
-    longPress.minimumPressDuration = 0.35;
-    longPress.delegate = self;
-
-    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePillPan:)];
-    pan.maximumNumberOfTouches = 1;
-    pan.delegate = self;
-
-    // Ensure dragging or long-pressing never accidentally triggers a tap
-    [tap requireGestureRecognizerToFail:pan];
-    [tap requireGestureRecognizerToFail:longPress];
-
-    [_floatingPill addGestureRecognizer:tap];
-    [_floatingPill addGestureRecognizer:longPress];
-    [_floatingPill addGestureRecognizer:pan];
+    __weak typeof(self) weakSelf = self;
+    _floatingPill.onInteractionBegan = ^{
+        __strong typeof(weakSelf) s = weakSelf;
+        if (!s) return;
+        [s->_idleDimTimer invalidate];
+        s->_floatingPill.alpha = 1.0;
+    };
+    _floatingPill.onTap = ^{
+        __strong typeof(weakSelf) s = weakSelf;
+        if (!s) return;
+        [s openControlPanel];
+    };
+    _floatingPill.onLongPress = ^{
+        __strong typeof(weakSelf) s = weakSelf;
+        if (!s) return;
+        [s toggleVCAMQuick];
+    };
+    _floatingPill.onDragEnded = ^(CGPoint finalCenter) {
+        __strong typeof(weakSelf) s = weakSelf;
+        if (!s) return;
+        [VCAMConfig shared].floatingButtonPosition = finalCenter;
+        [s scheduleIdleDim];
+    };
 
     [container addSubview:_floatingPill];
-    [self clampFloatingPillToContainer];
+    [_floatingPill clampToSuperviewSafeArea];
     [self scheduleIdleDim];
-}
-
-- (void)clampFloatingPillToContainer {
-    UIView *container = _overlayRootVC.view;
-    if (!container || !_floatingPill) return;
-
-    UIEdgeInsets safe = container.safeAreaInsets;
-    CGFloat halfW = _floatingPill.bounds.size.width * 0.5;
-    CGFloat halfH = _floatingPill.bounds.size.height * 0.5;
-    CGFloat minX = safe.left + halfW + 6.0;
-    CGFloat maxX = MAX(minX, container.bounds.size.width - safe.right - halfW - 6.0);
-    CGFloat minY = safe.top + halfH + 6.0;
-    CGFloat maxY = MAX(minY, container.bounds.size.height - safe.bottom - halfH - 6.0);
-
-    CGPoint c = _floatingPill.center;
-    c.x = MIN(MAX(c.x, minX), maxX);
-    c.y = MIN(MAX(c.y, minY), maxY);
-    _floatingPill.center = c;
 }
 
 - (void)updatePillAppearance {
@@ -733,17 +876,17 @@
 
     if (cfg.isEffectivelyActive) {
         NSString *sym = (cfg.sourceType == VCAMSourceTypeStreamURL) ? @"dot.radiowaves.left.and.right" : @"video.fill";
-        _iconView.image = [UIImage systemImageNamed:sym];
-        _iconView.tintColor = [UIColor whiteColor];
-        _statusDot.backgroundColor = [UIColor systemGreenColor];
+        _floatingPill.iconView.image = [UIImage systemImageNamed:sym];
+        _floatingPill.iconView.tintColor = [UIColor whiteColor];
+        _floatingPill.statusDot.backgroundColor = [UIColor systemGreenColor];
     } else if (cfg.enabled) {
-        _iconView.image = [UIImage systemImageNamed:@"video.badge.exclamationmark"];
-        _iconView.tintColor = [UIColor systemOrangeColor];
-        _statusDot.backgroundColor = [UIColor systemOrangeColor];
+        _floatingPill.iconView.image = [UIImage systemImageNamed:@"video.badge.exclamationmark"];
+        _floatingPill.iconView.tintColor = [UIColor systemOrangeColor];
+        _floatingPill.statusDot.backgroundColor = [UIColor systemOrangeColor];
     } else {
-        _iconView.image = [UIImage systemImageNamed:@"video.slash.fill"];
-        _iconView.tintColor = [UIColor colorWithWhite:0.9 alpha:1.0];
-        _statusDot.backgroundColor = [UIColor systemGrayColor];
+        _floatingPill.iconView.image = [UIImage systemImageNamed:@"video.slash.fill"];
+        _floatingPill.iconView.tintColor = [UIColor colorWithWhite:0.92 alpha:1.0];
+        _floatingPill.statusDot.backgroundColor = [UIColor systemGrayColor];
     }
 }
 
@@ -753,24 +896,14 @@
     __weak typeof(self) weakSelf = self;
     _idleDimTimer = [NSTimer scheduledTimerWithTimeInterval:3.5 repeats:NO block:^(NSTimer *timer) {
         __strong typeof(weakSelf) s = weakSelf;
-        if (!s || s->_panelOpen) return;
+        if (!s || s->_overlayRootVC.presentedViewController != nil) return;
         [UIView animateWithDuration:0.35 animations:^{
-            s->_floatingPill.alpha = 0.55;
+            s->_floatingPill.alpha = 0.58;
         }];
     }];
 }
 
-#pragma mark - Gestures & Panel Presentation
-
-- (void)handlePillTap:(UITapGestureRecognizer *)gr {
-    if (gr.state != UIGestureRecognizerStateEnded) return;
-    [self scheduleIdleDim];
-    [self openControlPanel];
-}
-
-- (void)handlePillLongPress:(UILongPressGestureRecognizer *)gr {
-    if (gr.state != UIGestureRecognizerStateBegan) return;
-
+- (void)toggleVCAMQuick {
     UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
     [haptic impactOccurred];
 
@@ -780,47 +913,33 @@
     [self showBriefToast:(cfg.enabled ? VCAMLoc(@"quick_toggled_on") : VCAMLoc(@"quick_toggled_off"))];
 }
 
-- (void)handlePillPan:(UIPanGestureRecognizer *)gr {
-    UIView *container = _overlayRootVC.view;
-    if (!container) return;
-
-    if (gr.state == UIGestureRecognizerStateBegan) {
-        [_idleDimTimer invalidate];
-        _floatingPill.alpha = 1.0;
-    }
-
-    CGPoint delta = [gr translationInView:container];
-    _floatingPill.center = CGPointMake(_floatingPill.center.x + delta.x, _floatingPill.center.y + delta.y);
-    [gr setTranslation:CGPointZero inView:container];
-    [self clampFloatingPillToContainer];
-
-    if (gr.state == UIGestureRecognizerStateEnded || gr.state == UIGestureRecognizerStateCancelled) {
-        // Persist user's chosen position freely anywhere on screen
-        [VCAMConfig shared].floatingButtonPosition = _floatingPill.center;
-        [self scheduleIdleDim];
-    }
-}
-
 - (void)restorePreviousKeyWindow {
-    _panelOpen = NO;
     UIWindow *prev = _previousKeyWindow;
     _previousKeyWindow = nil;
-    if (prev && prev != _overlayWindow) {
+    if (prev && prev != _overlayWindow && !prev.hidden) {
         [prev makeKeyWindow];
+    } else {
+        UIWindowScene *scene = _overlayWindow.windowScene;
+        for (UIWindow *w in scene.windows) {
+            if (w != _overlayWindow && !w.hidden && w.windowLevel == UIWindowLevelNormal) {
+                [w makeKeyWindow];
+                break;
+            }
+        }
     }
     [self scheduleIdleDim];
 }
 
 - (void)openControlPanel {
-    if (_panelOpen || !_overlayRootVC) return;
-    _panelOpen = YES;
+    if (!_overlayRootVC) return;
+    if (_overlayRootVC.presentedViewController != nil) return;
+
     [_idleDimTimer invalidate];
     _floatingPill.alpha = 1.0;
 
-    // Remember host app key window & temporarily make overlay window key for sheet + keyboard input
     UIWindowScene *scene = _overlayWindow.windowScene;
     for (UIWindow *w in scene.windows) {
-        if (w.isKeyWindow && w != _overlayWindow) {
+        if (w.isKeyWindow && w != _overlayWindow && w.windowLevel == UIWindowLevelNormal) {
             _previousKeyWindow = w;
             break;
         }
@@ -866,7 +985,7 @@
     toast.text = [NSString stringWithFormat:@"  %@  ", text];
     toast.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
     toast.textColor = [UIColor whiteColor];
-    toast.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.86];
+    toast.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.88];
     toast.textAlignment = NSTextAlignmentCenter;
     toast.layer.cornerRadius = 14.0;
     toast.clipsToBounds = YES;
@@ -902,9 +1021,8 @@ extern "C" {
 #endif
 
 void VCAMInitFloatingUI(void) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [[VCAMFloatingController shared] start];
-    });
+    // Register observers immediately so early app lifecycle events are never missed
+    [[VCAMFloatingController shared] start];
 }
 
 #ifdef __cplusplus

@@ -1,10 +1,11 @@
 Package: com.vcam.virtualcamera
 Name: VCAM
-Version: 2.1.0
+Version: 2.1.1
 Architecture: iphoneos-arm
-Description: Modern Virtual Camera tweak for RootHide & Rootless Dopamine (iOS 15-26). Supports local videos, static images, URL streams, auto orientation/resize/crop, and lightweight pure UIKit controls (VI/EN).
+Description: Modern Virtual Camera tweak for iPhone SE 2 & iOS 15-26 (RootHide & Rootless). Supports local video, static image, URL stream, auto GPU orientation/resize/crop, and PC Web Control (Wi-Fi LAN & USB Cable).
 Maintainer: VCAM Dev
 Author: VCAM Dev
 Section: Tweaks
 Depends: mobilesubstrate (>= 0.9.5000) | ellekit
+Icon: https://raw.githubusercontent.com/thangvo0901/Vcam/main/assets/bagua_icon.png
 Tag: compatible_min::ios15.0

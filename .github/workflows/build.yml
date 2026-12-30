@@ -1,4 +1,4 @@
-name: Build VCAM (.deb RootHide, Rootless & Rootful - Apple Xcode)
+name: Build VCAM (.deb RootHide & Rootless for iPhone SE 2 - Apple Xcode)
 
 on:
   push:
@@ -9,8 +9,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-all:
-    name: Build All Schemes (Apple Xcode)
+  build-se2:
+    name: Build SE2 RootHide & Rootless (Apple Xcode)
     runs-on: macos-latest
 
     steps:
@@ -34,10 +34,10 @@ jobs:
           echo "THEOS=$THEOS_DIR" >> "$GITHUB_ENV"
           echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
 
-      - name: Build RootHide, Rootless & Rootful (.deb) with Apple Clang
+      - name: Build RootHide & Rootless (.deb) with Apple Clang
         run: |
           mkdir -p dist_debs
-          for s in roothide rootless rootful; do
+          for s in roothide rootless; do
             echo "================ Building $s ================"
             rm -rf packages
             make clean
@@ -47,12 +47,12 @@ jobs:
             lipo -info .theos/obj/VCAM.dylib
             cp packages/*.deb dist_debs/
           done
-          echo "================ All built .deb packages ================"
+          echo "================ All built SE2 .deb packages ================"
           ls -lh dist_debs/
 
-      - name: Upload all 3 .deb packages (RootHide, Rootless, Rootful)
+      - name: Upload SE2 .deb packages (RootHide & Rootless)
         uses: actions/upload-artifact@v4
         with:
-          name: VCAM-all-debs
+          name: VCAM-SE2-debs
           path: dist_debs/*.deb
           if-no-files-found: error
