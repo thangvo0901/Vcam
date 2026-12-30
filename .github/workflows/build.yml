@@ -3,7 +3,6 @@ name: Build VCAM & Publish Sileo Repo (GitHub Pages)
 on:
   push:
     branches: [ "main", "master" ]
-    tags: [ "v*" ]
   pull_request:
     branches: [ "main", "master" ]
   workflow_dispatch:
@@ -98,8 +97,8 @@ jobs:
             --control control \
             --icon assets/bagua_icon.png \
             --repo-name "VCAM Repo" \
-            --repo-url "https://thangvo0901.github.io/Vcam" \
-            --github-url "https://github.com/thangvo0901/Vcam"
+            --repo-url "https://thangvo0901.github.io/vcam" \
+            --github-url "https://github.com/thangvo0901/vcam"
           test -s repo_site/Packages
           test -s repo_site/Release
           echo "================ Release ================"
