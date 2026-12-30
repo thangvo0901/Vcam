@@ -45,6 +45,7 @@ VCAM_CFLAGS = \
 	-Wextra \
 	-Wno-unused-parameter \
 	-Wno-deprecated-declarations \
+	-Wno-unguarded-availability-new \
 	$(VCAM_SCHEME_MACRO)
 
 VCAM_FRAMEWORKS = \
