@@ -2,4 +2,5 @@
 packages/
 *.deb
 *.dylib
+*.exe
 .DS_Store
