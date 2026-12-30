@@ -148,9 +148,12 @@ static NSDictionary<NSString *, NSString *> *VCAMParseQueryString(NSString *quer
 
 - (nullable NSString *)serverURLString {
     if (!self.isRunning) return nil;
-    NSString *ip = [VCAMWebServer localLANIPAddress];
     uint16_t p = self.port;
-    if (ip.length == 0 || p == 0) return nil;
+    if (p == 0) return nil;
+    NSString *ip = [VCAMWebServer localLANIPAddress];
+    if (ip.length == 0) {
+        return [NSString stringWithFormat:@"http://127.0.0.1:%u (USB)", p];
+    }
     return [NSString stringWithFormat:@"http://%@:%u", ip, p];
 }
 

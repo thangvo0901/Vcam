@@ -16,9 +16,10 @@ Dự án Theos Objective-C / Logos viết lại hoàn toàn từ đầu với ki
   - Dùng `AVCaptureConnection.videoRotationAngle` và `AVSampleBufferDisplayLayer.sampleBufferRenderer` trên iOS 17–26 (có fallback cho iOS 15–16).
   - Chọn media qua `PHPickerViewController` (chạy ngoài tiến trình, không gây crash quyền TCC trong các app không khai báo `NSPhotoLibraryUsageDescription`).
   - Lưu cấu hình và tệp media trực tiếp trong sandbox ứng dụng (`Library/Application Support/VCAM/` + `NSUserDefaults`), hoạt động ổn định 100% dưới cơ chế ẩn đường dẫn `.jbroot` của RootHide.
-- **Điều khiển từ PC qua Web (Wi-Fi LAN)**:
-  - Máy chủ HTTP tích hợp sẵn (POSIX socket thuần, không cần thư viện ngoài, hoạt động offline trong mạng nội bộ).
-  - Bật **Web điều khiển (LAN)** ngay trên iPhone để nhận địa chỉ (ví dụ `http://192.168.1.15:8899`), sau đó mở trên trình duyệt PC cùng mạng Wi-Fi để kéo thả Video/Ảnh lên iPhone và điều khiển xoay/cắt/lật theo thời gian thực.
+- **Điều khiển từ PC qua Web (Wi-Fi LAN & Cáp USB)**:
+  - Máy chủ HTTP tích hợp sẵn (POSIX socket thuần, không cần thư viện ngoài, hoạt động offline).
+  - **Qua Wi-Fi LAN**: bật máy chủ Web trên iPhone để lấy địa chỉ `http://192.168.x.x:8899` mở trên trình duyệt PC.
+  - **Qua Cáp USB (khi iPhone dùng 3G/4G/5G)**: cắm cáp nối PC ↔ iPhone và bấm đúp `Start_VCAM_USB.bat` trên PC → tự mở trình duyệt vào `http://127.0.0.1:8899` (không tốn 4G, tốc độ cáp USB cực nhanh).
   - Upload dạng binary streaming 64 KB ghi thẳng ra đĩa (không tràn RAM), tự giải phóng socket khi ứng dụng chạy nền.
 - **Giao diện UIKit thuần, song ngữ Việt / Anh**:
   - Nút nổi kính mờ gọn nhẹ trên pass-through `UIWindow` riêng (không hook `UINavigationBar` / `UIViewController`, tương thích cả SwiftUI, UIKit, Metal/Unity, Flutter).
@@ -88,4 +89,5 @@ make TARGET=iphone:clang:18.2:15.0 FINALPACKAGE=1 package
    - Chọn **Video**, **Ảnh tĩnh** hoặc nhập **URL Stream** (`.m3u8` / `.mp4`).
    - **Nhấn giữ nút nổi** để bật/tắt nhanh camera ảo mà không cần mở bảng điều khiển.
    - Nếu đã tắt hiển thị nút nổi, **chạm đúp bằng 3 ngón tay** vào màn hình để mở lại bảng điều khiển.
-   - **Truyền Video/Ảnh từ PC**: Bật **Bật máy chủ Web (Wi-Fi LAN)** trong bảng điều khiển → lấy địa chỉ `http://192.168.x.x:8899` hiển thị ngay bên dưới (chạm để sao chép) → mở trên trình duyệt PC cùng mạng Wi-Fi để kéo thả Video/Ảnh và áp dụng tức thì lên camera ảo.
+   - **Truyền Video/Ảnh từ PC (Wi-Fi LAN)**: Bật **Bật máy chủ Web** trong bảng điều khiển → lấy địa chỉ `http://192.168.x.x:8899` hiển thị ngay bên dưới → mở trên trình duyệt PC cùng mạng Wi-Fi để kéo thả Video/Ảnh và áp dụng tức thì lên camera ảo.
+   - **Truyền Video/Ảnh từ PC qua Cáp USB (khi iPhone dùng 3G/4G)**: Cắm cáp USB nối iPhone vào PC (đã có 3uTools/iTunes) → bật **Bật máy chủ Web** trên iPhone → bấm đúp **`Start_VCAM_USB.bat`** trên PC → trình duyệt tự mở **`http://127.0.0.1:8899`** để kéo thả Video/Ảnh qua cáp USB mà không cần Wi-Fi và không tốn data 3G/4G.

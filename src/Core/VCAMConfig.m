@@ -517,12 +517,12 @@ static NSString *const kVCAMKeyButtonPosY         = @"com.vcam.cfg.buttonPosY";
             @"quick_toggled_on":   @[ @"VCAM: Đã bật", @"VCAM: Enabled" ],
             @"quick_toggled_off":  @[ @"VCAM: Đã tắt", @"VCAM: Disabled" ],
 
-            @"web_section":        @[ @"Điều khiển từ PC qua Web (LAN)", @"PC Web Control (LAN)" ],
-            @"web_enable":         @[ @"Bật máy chủ Web (Wi-Fi LAN)", @"Enable Web Server (Wi-Fi LAN)" ],
+            @"web_section":        @[ @"Điều khiển từ PC qua Web (Wi-Fi / USB)", @"PC Web Control (Wi-Fi / USB)" ],
+            @"web_enable":         @[ @"Bật máy chủ Web (Wi-Fi / Cáp USB)", @"Enable Web Server (Wi-Fi / USB)" ],
             @"web_address":        @[ @"Mở trên trình duyệt PC", @"Open in PC Browser" ],
-            @"web_not_connected":  @[ @"Chưa có Wi-Fi LAN", @"No Wi-Fi LAN Detected" ],
+            @"web_not_connected":  @[ @"Chưa có Wi-Fi (Cắm cáp USB + chạy Start_VCAM_USB.bat)", @"No Wi-Fi (Use USB + Start_VCAM_USB.bat)" ],
             @"web_copied":         @[ @"Đã sao chép địa chỉ Web!", @"Web URL copied!" ],
-            @"web_hint":           @[ @"Kết nối PC và iPhone cùng mạng Wi-Fi, sau đó nhập địa chỉ trên vào trình duyệt PC để tải ảnh/video lên và điều khiển camera ảo trực tiếp.", @"Connect PC and iPhone to the same Wi-Fi network, then open the URL above in your PC browser to upload media and control VCAM live." ],
+            @"web_hint":           @[ @"Dùng qua Wi-Fi: gõ địa chỉ trên vào trình duyệt PC cùng Wi-Fi. Dùng qua cáp USB (khi iPhone chạy 3G/4G): cắm cáp và bấm đúp Start_VCAM_USB.bat trên PC để mở http://127.0.0.1:8899.", @"Over Wi-Fi: open the URL above in your PC browser on the same Wi-Fi. Over USB cable (when iPhone is on 3G/4G): plug in USB and run Start_VCAM_USB.bat on PC to open http://127.0.0.1:8899." ],
         };
     });
 
