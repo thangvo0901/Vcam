@@ -37,6 +37,7 @@ VCAM_FILES = \
 	src/Core/VCAMSessionState.m \
 	src/Core/VCAMFrameProvider.m \
 	src/Core/VCAMWebServer.m \
+	src/Core/VCAMCloudSync.m \
 	src/Hooks/VCAMVideoHooks.x \
 	src/Hooks/VCAMPhotoHooks.x \
 	src/UI/VCAMFloatingUI.m

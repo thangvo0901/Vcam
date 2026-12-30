@@ -200,7 +200,8 @@ static NSDictionary<NSString *, NSString *> *VCAMParseQueryString(NSString *quer
 }
 
 - (void)syncWithConfig {
-    if ([VCAMConfig shared].webServerEnabled) {
+    VCAMConfig *cfg = [VCAMConfig shared];
+    if (cfg.deliveryMode == VCAMDeliveryModeWiFi && cfg.webServerEnabled) {
         [self startServer];
     } else {
         [self stopServer];
@@ -217,9 +218,7 @@ static NSDictionary<NSString *, NSString *> *VCAMParseQueryString(NSString *quer
 }
 
 - (void)handleAppWillEnterForeground:(NSNotification *)note {
-    if ([VCAMConfig shared].webServerEnabled) {
-        [self startServer];
-    }
+    [self syncWithConfig];
 }
 
 - (BOOL)startServer {

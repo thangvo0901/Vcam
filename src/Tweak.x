@@ -3,6 +3,7 @@
 #import "VCAMConfig.h"
 #import "VCAMFrameProvider.h"
 #import "VCAMWebServer.h"
+#import "VCAMCloudSync.h"
 #import "VCAMFloatingUI.h"
 
 #ifdef __cplusplus
@@ -21,12 +22,32 @@ static BOOL VCAMShouldLoadInCurrentProcess(void) {
     NSString *bundlePath = mainBundle.bundlePath ?: @"";
     NSString *bundleID = mainBundle.bundleIdentifier ?: @"";
 
-    // Only load inside actual iOS UI apps (.app); never load in app extensions (.appex) or background daemons
+    // Must be an actual .app bundle and never an app extension (.appex)
     if (![bundlePath hasSuffix:@".app"] || [bundlePath containsString:@".appex"]) {
         return NO;
     }
 
-    // Never inject UI or hooks into SpringBoard or system UI shells
+    // CRITICAL for iOS 17-26: Block all system UI host/service .app bundles under /System/Library/
+    // (e.g. InputUI.app, PhotosUIService.app, PosterBoard.app, ContinuityCaptureShieldUI.app)
+    // which otherwise spawn a second unclickable floating button overlaid on top of user apps!
+    if ([bundlePath hasPrefix:@"/System/Library/"] ||
+        [bundlePath hasPrefix:@"/private/System/Library/"] ||
+        [bundlePath containsString:@"/CoreServices/"] ||
+        [bundlePath containsString:@"/PrivateFrameworks/"] ||
+        [bundlePath containsString:@"/Frameworks/"]) {
+        return NO;
+    }
+
+    // Only allow standard user/App Store apps or regular Apple apps under /Applications/
+    BOOL isUserApp = ([bundlePath containsString:@"/Bundle/Application/"] ||
+                      [bundlePath hasPrefix:@"/Applications/"] ||
+                      [bundlePath hasPrefix:@"/private/var/staged_system_apps/"] ||
+                      [bundlePath hasPrefix:@"/var/staged_system_apps/"]);
+    if (!isUserApp) {
+        return NO;
+    }
+
+    // Exclude system utility/jailbreak manager apps that never need a virtual camera overlay
     static NSSet<NSString *> *excludedBundles = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -37,6 +58,15 @@ static BOOL VCAMShouldLoadInCurrentProcess(void) {
             @"com.apple.Spotlight",
             @"com.apple.PosterBoard",
             @"com.apple.InCallService",
+            @"com.apple.InputUI",
+            @"com.apple.PhotosUIService",
+            @"com.apple.SafariViewService",
+            @"com.tigisoftware.Filza",
+            @"org.coolstar.SileoStore",
+            @"xyz.willy.Zebra",
+            @"com.opa334.Dopamine",
+            @"com.opa334.Dopamine-roothide",
+            @"com.roothide.manager",
         ]];
     });
 
@@ -57,6 +87,7 @@ static BOOL VCAMShouldLoadInCurrentProcess(void) {
         (void)[VCAMConfig shared];
         (void)[VCAMFrameProvider shared];
         [[VCAMWebServer shared] syncWithConfig];
+        [[VCAMCloudSync shared] syncWithConfig];
 
         // Activate modular Logos hooks & pure UIKit floating controller
         VCAMInitVideoHooks();

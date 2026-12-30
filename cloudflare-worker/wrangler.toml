@@ -1,0 +1,7 @@
+name = "vcam-cloud-relay"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+[[r2_buckets]]
+binding = "VCAM_BUCKET"
+bucket_name = "vcam-media"

@@ -10,6 +10,12 @@ typedef NS_ENUM(NSInteger, VCAMSourceType) {
     VCAMSourceTypeStreamURL = 3,
 };
 
+typedef NS_ENUM(NSInteger, VCAMDeliveryMode) {
+    VCAMDeliveryModeIPhone = 0, // Local media picker / stream URL on iPhone
+    VCAMDeliveryModeWiFi   = 1, // Local Wi-Fi LAN HTTP server on iPhone
+    VCAMDeliveryModeOnline = 2, // Cloudflare Workers + R2 Cloud Relay (Default)
+};
+
 typedef NS_ENUM(NSInteger, VCAMScaleMode) {
     VCAMScaleModeAspectFill = 0, // Center-crop to fill target buffer (no black bars, no distortion)
     VCAMScaleModeAspectFit = 1,  // Fit inside target buffer (letterbox/pillarbox)
@@ -53,7 +59,11 @@ FOUNDATION_EXPORT NSNotificationName const VCAMMediaSourceDidChangeNotification;
 @property (nonatomic, assign) VCAMScaleMode scaleMode;
 @property (nonatomic, assign) VCAMRotationMode rotationMode;
 @property (nonatomic, assign) VCAMMirrorMode mirrorMode;
+@property (nonatomic, assign) VCAMDeliveryMode deliveryMode;
 @property (nonatomic, assign) BOOL webServerEnabled;
+@property (nonatomic, assign) BOOL cloudSyncEnabled;
+@property (nonatomic, copy, nullable) NSString *cloudServerURL;
+@property (nonatomic, copy) NSString *cloudDeviceId;
 @property (nonatomic, assign) VCAMLanguage language;
 @property (nonatomic, assign) CGPoint floatingButtonPosition; // (-1, -1) means default position
 

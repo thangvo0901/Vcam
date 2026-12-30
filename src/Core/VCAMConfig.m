@@ -12,7 +12,11 @@ static NSString *const kVCAMKeyStreamURL          = @"com.vcam.cfg.streamURL";
 static NSString *const kVCAMKeyScaleMode          = @"com.vcam.cfg.scaleMode";
 static NSString *const kVCAMKeyRotationMode       = @"com.vcam.cfg.rotationMode";
 static NSString *const kVCAMKeyMirrorMode         = @"com.vcam.cfg.mirrorMode";
+static NSString *const kVCAMKeyDeliveryMode       = @"com.vcam.cfg.deliveryMode";
 static NSString *const kVCAMKeyWebServerEnabled   = @"com.vcam.cfg.webServerEnabled";
+static NSString *const kVCAMKeyCloudSyncEnabled   = @"com.vcam.cfg.cloudSyncEnabled";
+static NSString *const kVCAMKeyCloudServerURL     = @"com.vcam.cfg.cloudServerURL";
+static NSString *const kVCAMKeyCloudDeviceId      = @"com.vcam.cfg.cloudDeviceId";
 static NSString *const kVCAMKeyLanguage           = @"com.vcam.cfg.language";
 static NSString *const kVCAMKeyButtonPosX         = @"com.vcam.cfg.buttonPosX";
 static NSString *const kVCAMKeyButtonPosY         = @"com.vcam.cfg.buttonPosY";
@@ -26,7 +30,11 @@ static NSString *const kVCAMKeyButtonPosY         = @"com.vcam.cfg.buttonPosY";
     VCAMScaleMode _scaleMode;
     VCAMRotationMode _rotationMode;
     VCAMMirrorMode _mirrorMode;
+    VCAMDeliveryMode _deliveryMode;
     BOOL _webServerEnabled;
+    BOOL _cloudSyncEnabled;
+    NSString *_cloudServerURL;
+    NSString *_cloudDeviceId;
     VCAMLanguage _language;
     CGPoint _floatingButtonPosition;
     NSString *_storageDir;
@@ -78,7 +86,30 @@ static NSString *const kVCAMKeyButtonPosY         = @"com.vcam.cfg.buttonPosY";
     _rotationMode = (VCAMRotationMode)[defaults integerForKey:kVCAMKeyRotationMode];
     _mirrorMode = (VCAMMirrorMode)[defaults integerForKey:kVCAMKeyMirrorMode];
 
+    if ([defaults objectForKey:kVCAMKeyDeliveryMode] == nil) {
+        _deliveryMode = VCAMDeliveryModeOnline; // Default to Online (Cloudflare Workers + R2)
+    } else {
+        _deliveryMode = (VCAMDeliveryMode)[defaults integerForKey:kVCAMKeyDeliveryMode];
+    }
+
     _webServerEnabled = [defaults boolForKey:kVCAMKeyWebServerEnabled];
+
+    if ([defaults objectForKey:kVCAMKeyCloudSyncEnabled] == nil) {
+        _cloudSyncEnabled = YES;
+    } else {
+        _cloudSyncEnabled = [defaults boolForKey:kVCAMKeyCloudSyncEnabled];
+    }
+
+    _cloudServerURL = [[defaults stringForKey:kVCAMKeyCloudServerURL] copy];
+    NSString *savedDevId = [defaults stringForKey:kVCAMKeyCloudDeviceId];
+    if (savedDevId.length > 0) {
+        _cloudDeviceId = [savedDevId copy];
+    } else {
+        // Generate a friendly unique short device code (e.g., SE2-4F8A)
+        uint32_t rnd = arc4random_uniform(0xFFFF);
+        _cloudDeviceId = [NSString stringWithFormat:@"SE2-%04X", rnd];
+        [defaults setObject:_cloudDeviceId forKey:kVCAMKeyCloudDeviceId];
+    }
 
     if ([defaults objectForKey:kVCAMKeyButtonPosX] != nil && [defaults objectForKey:kVCAMKeyButtonPosY] != nil) {
         _floatingButtonPosition = CGPointMake((CGFloat)[defaults doubleForKey:kVCAMKeyButtonPosX],
@@ -235,6 +266,26 @@ static NSString *const kVCAMKeyButtonPosY         = @"com.vcam.cfg.buttonPosY";
     [self notifyConfigChanged:NO];
 }
 
+- (VCAMDeliveryMode)deliveryMode {
+    os_unfair_lock_lock(&_lock);
+    VCAMDeliveryMode val = _deliveryMode;
+    os_unfair_lock_unlock(&_lock);
+    return val;
+}
+
+- (void)setDeliveryMode:(VCAMDeliveryMode)deliveryMode {
+    os_unfair_lock_lock(&_lock);
+    if (_deliveryMode == deliveryMode) {
+        os_unfair_lock_unlock(&_lock);
+        return;
+    }
+    _deliveryMode = deliveryMode;
+    os_unfair_lock_unlock(&_lock);
+
+    [[NSUserDefaults standardUserDefaults] setInteger:deliveryMode forKey:kVCAMKeyDeliveryMode];
+    [self notifyConfigChanged:NO];
+}
+
 - (BOOL)webServerEnabled {
     os_unfair_lock_lock(&_lock);
     BOOL val = _webServerEnabled;
@@ -252,6 +303,80 @@ static NSString *const kVCAMKeyButtonPosY         = @"com.vcam.cfg.buttonPosY";
     os_unfair_lock_unlock(&_lock);
 
     [[NSUserDefaults standardUserDefaults] setBool:webServerEnabled forKey:kVCAMKeyWebServerEnabled];
+    [self notifyConfigChanged:NO];
+}
+
+- (BOOL)cloudSyncEnabled {
+    os_unfair_lock_lock(&_lock);
+    BOOL val = _cloudSyncEnabled;
+    os_unfair_lock_unlock(&_lock);
+    return val;
+}
+
+- (void)setCloudSyncEnabled:(BOOL)cloudSyncEnabled {
+    os_unfair_lock_lock(&_lock);
+    if (_cloudSyncEnabled == cloudSyncEnabled) {
+        os_unfair_lock_unlock(&_lock);
+        return;
+    }
+    _cloudSyncEnabled = cloudSyncEnabled;
+    os_unfair_lock_unlock(&_lock);
+
+    [[NSUserDefaults standardUserDefaults] setBool:cloudSyncEnabled forKey:kVCAMKeyCloudSyncEnabled];
+    [self notifyConfigChanged:NO];
+}
+
+- (nullable NSString *)cloudServerURL {
+    os_unfair_lock_lock(&_lock);
+    NSString *val = [_cloudServerURL copy];
+    os_unfair_lock_unlock(&_lock);
+    return val;
+}
+
+- (void)setCloudServerURL:(nullable NSString *)cloudServerURL {
+    NSString *trimmed = [[cloudServerURL ?: @"" stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] copy];
+    while ([trimmed hasSuffix:@"/"]) {
+        trimmed = [trimmed substringToIndex:trimmed.length - 1];
+    }
+    os_unfair_lock_lock(&_lock);
+    _cloudServerURL = trimmed.length > 0 ? trimmed : nil;
+    os_unfair_lock_unlock(&_lock);
+
+    if (trimmed.length > 0) {
+        [[NSUserDefaults standardUserDefaults] setObject:trimmed forKey:kVCAMKeyCloudServerURL];
+    } else {
+        [[NSUserDefaults standardUserDefaults] removeObjectForKey:kVCAMKeyCloudServerURL];
+    }
+    [self notifyConfigChanged:NO];
+}
+
+- (NSString *)cloudDeviceId {
+    os_unfair_lock_lock(&_lock);
+    NSString *val = [_cloudDeviceId copy] ?: @"SE2-0001";
+    os_unfair_lock_unlock(&_lock);
+    return val;
+}
+
+- (void)setCloudDeviceId:(NSString *)cloudDeviceId {
+    NSString *trimmed = [cloudDeviceId stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (trimmed.length == 0) return;
+
+    // Keep alphanumeric, '-' and '_' only for clean URL paths
+    NSMutableString *clean = [NSMutableString string];
+    NSCharacterSet *allowed = [NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"];
+    for (NSUInteger i = 0; i < trimmed.length && clean.length < 32; i++) {
+        unichar ch = [trimmed characterAtIndex:i];
+        if ([allowed characterIsMember:ch]) {
+            [clean appendFormat:@"%C", ch];
+        }
+    }
+    if (clean.length == 0) return;
+
+    os_unfair_lock_lock(&_lock);
+    _cloudDeviceId = [clean copy];
+    os_unfair_lock_unlock(&_lock);
+
+    [[NSUserDefaults standardUserDefaults] setObject:clean forKey:kVCAMKeyCloudDeviceId];
     [self notifyConfigChanged:NO];
 }
 
@@ -518,11 +643,29 @@ static NSString *const kVCAMKeyButtonPosY         = @"com.vcam.cfg.buttonPosY";
             @"quick_toggled_off":  @[ @"VCAM: Đã tắt", @"VCAM: Disabled" ],
 
             @"web_section":        @[ @"Điều khiển từ PC qua Web (Wi-Fi / USB)", @"PC Web Control (Wi-Fi / USB)" ],
-            @"web_enable":         @[ @"Bật máy chủ Web (Wi-Fi / Cáp USB)", @"Enable Web Server (Wi-Fi / USB)" ],
+            @"web_enable":         @[ @"Bật máy chủ Web (Wi-Fi LAN)", @"Enable Web Server (Wi-Fi LAN)" ],
             @"web_address":        @[ @"Mở trên trình duyệt PC", @"Open in PC Browser" ],
-            @"web_not_connected":  @[ @"Chưa có Wi-Fi (Cắm cáp USB + chạy Start_VCAM_USB.bat)", @"No Wi-Fi (Use USB + Start_VCAM_USB.bat)" ],
-            @"web_copied":         @[ @"Đã sao chép địa chỉ Web!", @"Web URL copied!" ],
-            @"web_hint":           @[ @"Dùng qua Wi-Fi: gõ địa chỉ trên vào trình duyệt PC cùng Wi-Fi. Dùng qua cáp USB (khi iPhone chạy 3G/4G): cắm cáp và bấm đúp Start_VCAM_USB.bat trên PC để mở http://127.0.0.1:8899.", @"Over Wi-Fi: open the URL above in your PC browser on the same Wi-Fi. Over USB cable (when iPhone is on 3G/4G): plug in USB and run Start_VCAM_USB.bat on PC to open http://127.0.0.1:8899." ],
+            @"web_not_connected":  @[ @"Chưa kết nối Wi-Fi LAN", @"Not Connected to Wi-Fi LAN" ],
+            @"web_copied":         @[ @"Đã sao chép!", @"Copied!" ],
+            @"web_hint":           @[ @"Kết nối PC và iPhone cùng mạng Wi-Fi, sau đó nhập địa chỉ trên vào trình duyệt PC để kéo thả ảnh/video trực tiếp.", @"Connect PC and iPhone to the same Wi-Fi, then open the URL above in your PC browser to drag & drop media." ],
+
+            @"mode_iphone":        @[ @"iPhone", @"iPhone" ],
+            @"mode_wifi":          @[ @"Wi-Fi", @"Wi-Fi" ],
+            @"mode_online":        @[ @"Online", @"Online" ],
+            @"cloud_enable":       @[ @"Bật đồng bộ Online (Cloudflare)", @"Enable Online Sync (Cloudflare)" ],
+            @"cloud_server_label": @[ @"URL Server Cloudflare", @"Cloudflare Server URL" ],
+            @"cloud_server_empty": @[ @"Chạm để nhập https://...workers.dev", @"Tap to enter https://...workers.dev" ],
+            @"cloud_server_msg":   @[ @"Nhập địa chỉ Cloudflare Worker của bạn (ví dụ: https://vcam-cloud-relay.xxx.workers.dev).", @"Enter your Cloudflare Worker URL (e.g., https://vcam-cloud-relay.xxx.workers.dev)." ],
+            @"cloud_device_label": @[ @"Mã máy (Device ID)", @"Device ID" ],
+            @"cloud_device_msg":   @[ @"Đặt mã riêng cho từng khách (ví dụ: khach1, khach2, khach3). Nhập đúng mã này trên Web để điều khiển máy này.", @"Set a unique ID per customer (e.g., khach1, khach2, khach3). Enter this ID on the Web panel to control this device." ],
+            @"cloud_status_label": @[ @"Trạng thái đồng bộ", @"Sync Status" ],
+            @"cloud_hint":         @[ @"Mặc định chạy qua Cloudflare Online (không cần Wi-Fi, không cần cáp USB, 0% xung đột 3uTools). Mở URL Server trên trình duyệt PC, nhập đúng Mã máy để gửi ảnh/video xuống iPhone qua 3G/4G.", @"Online mode uses Cloudflare Workers + R2 (works over 3G/4G, zero USB/3uTools conflicts). Open your Server URL on PC, enter this Device ID, and push media instantly." ],
+            @"cloud_st_off":       @[ @"Đang tắt đồng bộ Online", @"Online sync disabled" ],
+            @"cloud_st_no_url":    @[ @"Chưa nhập URL Server Cloudflare", @"Cloudflare Server URL not set" ],
+            @"cloud_st_waiting":   @[ @"Đang kết nối Cloudflare...", @"Connecting to Cloudflare..." ],
+            @"cloud_st_synced":    @[ @"Đã kết nối • Sẵn sàng nhận từ Web", @"Connected • Ready for Web push" ],
+            @"cloud_st_downloading":@[ @"Đang tải tệp mới từ Cloud...", @"Downloading new media from Cloud..." ],
+            @"cloud_st_error":     @[ @"Lỗi kết nối máy chủ", @"Server connection error" ],
         };
     });
 
