@@ -7,5 +7,7 @@ Maintainer: VCAM Dev
 Author: VCAM Dev
 Section: Tweaks
 Depends: mobilesubstrate (>= 0.9.5000) | ellekit
-Icon: https://raw.githubusercontent.com/thangvo0901/Vcam/main/assets/bagua_icon.png
+Icon: https://thangvo0901.github.io/Vcam/CydiaIcon.png
+Depiction: https://thangvo0901.github.io/Vcam/depictions/com.vcam.virtualcamera/index.html
+SileoDepiction: https://thangvo0901.github.io/Vcam/depictions/com.vcam.virtualcamera/sileo.json
 Tag: compatible_min::ios15.0

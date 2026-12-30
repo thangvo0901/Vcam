@@ -1,5 +1,8 @@
 .theos/
 packages/
+dist_debs/
+repo_site/
+__pycache__/
 *.deb
 *.dylib
 *.exe
