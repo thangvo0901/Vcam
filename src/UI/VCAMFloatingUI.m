@@ -286,7 +286,7 @@
                                                                             target:self
                                                                             action:@selector(toggleLanguage)];
 
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:VCAMLoc(@"close")
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:VCAMLoc(@"done")
                                                                               style:UIBarButtonItemStyleDone
                                                                              target:self
                                                                              action:@selector(dismissSelf)];
@@ -321,42 +321,42 @@
 #pragma mark - Table Data Source
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return 3;
+    // Section 2 (Advanced Controls) ONLY appears when Virtual Camera is enabled!
+    return [VCAMConfig shared].enabled ? 3 : 2;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     VCAMConfig *cfg = [VCAMConfig shared];
     switch (section) {
-        case 0: return 3; // Enable switch, Live status, Current source
+        case 0: return 1; // Compact single power + live status row
         case 1: {
             switch (cfg.deliveryMode) {
                 case VCAMDeliveryModeIPhone:
-                    return 5; // Mode selector + Pick Video + Pick Image + Stream URL + Clear
+                    return 5; // Mode selector + Video + Image + Stream URL + Clear
                 case VCAMDeliveryModeWiFi:
                     return cfg.webServerEnabled ? 4 : 3; // Mode selector + WiFi switch + [Address] + Clear
                 case VCAMDeliveryModeOnline:
                 default:
-                    return 6; // Mode selector + Cloud switch + Server URL + Device ID + Status + Clear
+                    return 4; // Mode selector + Device ID + Cloud status + Clear
             }
         }
-        case 2: return 3; // Scale, Rotation, Mirror
+        case 2:
+            // Advanced: Zoom + Scale + Rotation + Mirror + Reset [+ Cloud Server URL in Online mode]
+            return (cfg.deliveryMode == VCAMDeliveryModeOnline) ? 6 : 5;
         default: return 0;
     }
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     switch (section) {
-        case 0: return VCAMLoc(@"status_section");
+        case 0: return nil;
         case 1: return VCAMLoc(@"source_section");
-        case 2: return VCAMLoc(@"transform_section");
+        case 2: return VCAMLoc(@"advanced_section");
         default: return nil;
     }
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    if (section == 0) {
-        return VCAMLoc(@"float_hint");
-    }
     if (section == 1) {
         VCAMDeliveryMode mode = [VCAMConfig shared].deliveryMode;
         if (mode == VCAMDeliveryModeWiFi) return VCAMLoc(@"web_hint");
@@ -369,73 +369,35 @@
     VCAMConfig *cfg = [VCAMConfig shared];
     VCAMSessionState *state = [VCAMSessionState shared];
 
+    // Section 0: Compact Power + Live Status Card
     if (indexPath.section == 0) {
-        if (indexPath.row == 0) {
-            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-            cell.selectionStyle = UITableViewCellSelectionStyleNone;
-            cell.textLabel.text = VCAMLoc(@"enable_vcam");
-            cell.imageView.image = [UIImage systemImageNamed:(cfg.isEffectivelyActive ? @"video.fill" : @"video.slash.fill")];
-            cell.imageView.tintColor = cfg.isEffectivelyActive ? [UIColor systemGreenColor] : [UIColor secondaryLabelColor];
+        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        cell.textLabel.text = VCAMLoc(@"enable_vcam");
+        cell.textLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+        cell.imageView.image = [UIImage systemImageNamed:(cfg.isEffectivelyActive ? @"video.fill" : @"video.slash.fill")];
+        cell.imageView.tintColor = cfg.isEffectivelyActive ? [UIColor systemGreenColor]
+                                 : (cfg.enabled ? [UIColor systemOrangeColor] : [UIColor secondaryLabelColor]);
 
-            UISwitch *sw = [[UISwitch alloc] init];
-            sw.on = cfg.enabled;
-            [sw addTarget:self action:@selector(onEnableSwitchChanged:) forControlEvents:UIControlEventValueChanged];
-            cell.accessoryView = sw;
-            return cell;
+        NSString *srcName = VCAMLoc(@"source_none");
+        if (cfg.sourceType == VCAMSourceTypeVideo || cfg.sourceType == VCAMSourceTypeImage) {
+            srcName = cfg.mediaPath.lastPathComponent ?: VCAMLoc(@"source_video");
+        } else if (cfg.sourceType == VCAMSourceTypeStreamURL) {
+            srcName = cfg.streamURLString ?: VCAMLoc(@"source_stream");
         }
-        if (indexPath.row == 1) {
-            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
-            cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        CGSize res = state.targetResolution;
+        NSString *resPart = (res.width > 0 && res.height > 0)
+            ? [NSString stringWithFormat:@" • %.0f×%.0f", res.width, res.height]
+            : @"";
+        cell.detailTextLabel.text = [NSString stringWithFormat:@"%@%@", srcName, resPart];
+        cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
+        cell.detailTextLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
 
-            NSString *statusText = cfg.isEffectivelyActive ? VCAMLoc(@"state_active")
-                                 : (cfg.enabled ? VCAMLoc(@"state_standby") : VCAMLoc(@"state_disabled"));
-            NSString *camText = VCAMLoc(@"camera_unknown");
-            if (state.cameraPosition == AVCaptureDevicePositionFront) {
-                camText = VCAMLoc(@"camera_front");
-            } else if (state.cameraPosition == AVCaptureDevicePositionBack) {
-                camText = VCAMLoc(@"camera_back");
-            }
-
-            cell.textLabel.text = [NSString stringWithFormat:@"%@ • %@", statusText, camText];
-            cell.textLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
-
-            CGSize res = state.targetResolution;
-            NSString *resText = (res.width > 0 && res.height > 0)
-                ? [NSString stringWithFormat:@"%.0f×%.0f (%@)", res.width, res.height, [VCAMSessionState stringForPixelFormat:state.targetPixelFormat]]
-                : @"—";
-            cell.detailTextLabel.text = [NSString stringWithFormat:@"%@: %@", VCAMLoc(@"resolution_label"), resText];
-            cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
-
-            cell.imageView.image = [UIImage systemImageNamed:@"circle.fill"];
-            cell.imageView.tintColor = cfg.isEffectivelyActive ? [UIColor systemGreenColor]
-                                     : (cfg.enabled ? [UIColor systemOrangeColor] : [UIColor systemGrayColor]);
-            return cell;
-        }
-        if (indexPath.row == 2) {
-            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
-            cell.selectionStyle = UITableViewCellSelectionStyleNone;
-            cell.textLabel.text = VCAMLoc(@"source_label");
-
-            NSString *desc = VCAMLoc(@"source_none");
-            switch (cfg.sourceType) {
-                case VCAMSourceTypeVideo:
-                    desc = [NSString stringWithFormat:@"%@ (%@)", VCAMLoc(@"source_video"), cfg.mediaPath.lastPathComponent ?: @""];
-                    break;
-                case VCAMSourceTypeImage:
-                    desc = [NSString stringWithFormat:@"%@ (%@)", VCAMLoc(@"source_image"), cfg.mediaPath.lastPathComponent ?: @""];
-                    break;
-                case VCAMSourceTypeStreamURL:
-                    desc = [NSString stringWithFormat:@"%@ (%@)", VCAMLoc(@"source_stream"), cfg.streamURLString ?: @""];
-                    break;
-                case VCAMSourceTypeNone:
-                default:
-                    break;
-            }
-            cell.detailTextLabel.text = desc;
-            cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
-            cell.detailTextLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
-            return cell;
-        }
+        UISwitch *sw = [[UISwitch alloc] init];
+        sw.on = cfg.enabled;
+        [sw addTarget:self action:@selector(onEnableSwitchChanged:) forControlEvents:UIControlEventValueChanged];
+        cell.accessoryView = sw;
+        return cell;
     }
 
     if (indexPath.section == 1) {
@@ -531,44 +493,19 @@
             return cell;
         }
 
-        // Mode 3: Online (Cloudflare Workers + R2 — Default)
+        // Mode 3: Online (Cloudflare Workers + R2 — Ultra-Simple 3 rows: Device ID, Sync Status, Clear)
         if (indexPath.row == 1) {
-            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-            cell.selectionStyle = UITableViewCellSelectionStyleNone;
-            cell.textLabel.text = VCAMLoc(@"cloud_enable");
-            cell.imageView.image = [UIImage systemImageNamed:@"icloud.fill"];
-            cell.imageView.tintColor = ([VCAMCloudSync shared].status == VCAMCloudSyncStatusConnected) ? [UIColor systemGreenColor] : [UIColor systemBlueColor];
-
-            UISwitch *sw = [[UISwitch alloc] init];
-            sw.on = cfg.cloudSyncEnabled;
-            [sw addTarget:self action:@selector(onCloudSyncSwitchChanged:) forControlEvents:UIControlEventValueChanged];
-            cell.accessoryView = sw;
-            return cell;
-        }
-        if (indexPath.row == 2) {
-            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
-            cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-            cell.textLabel.text = VCAMLoc(@"cloud_server_label");
-            NSString *urlStr = cfg.cloudServerURL;
-            cell.detailTextLabel.text = (urlStr.length > 0) ? urlStr : VCAMLoc(@"cloud_server_empty");
-            cell.detailTextLabel.textColor = (urlStr.length > 0) ? [UIColor systemBlueColor] : [UIColor systemOrangeColor];
-            cell.detailTextLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
-            cell.imageView.image = [UIImage systemImageNamed:@"globe"];
-            cell.imageView.tintColor = [UIColor systemIndigoColor];
-            return cell;
-        }
-        if (indexPath.row == 3) {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
             cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
             cell.textLabel.text = VCAMLoc(@"cloud_device_label");
             cell.detailTextLabel.text = cfg.cloudDeviceId;
-            cell.detailTextLabel.font = [UIFont monospacedSystemFontOfSize:14 weight:UIFontWeightBold];
+            cell.detailTextLabel.font = [UIFont monospacedSystemFontOfSize:16 weight:UIFontWeightBold];
             cell.detailTextLabel.textColor = [UIColor systemGreenColor];
             cell.imageView.image = [UIImage systemImageNamed:@"iphone"];
             cell.imageView.tintColor = [UIColor systemTealColor];
             return cell;
         }
-        if (indexPath.row == 4) {
+        if (indexPath.row == 2) {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
             VCAMCloudSync *sync = [VCAMCloudSync shared];
             cell.textLabel.text = VCAMLoc(@"cloud_status_label");
@@ -578,7 +515,7 @@
             else if (sync.status == VCAMCloudSyncStatusDownloading || sync.status == VCAMCloudSyncStatusConnecting) stColor = [UIColor systemBlueColor];
             else if (sync.status == VCAMCloudSyncStatusError || sync.status == VCAMCloudSyncStatusNoServerURL) stColor = [UIColor systemOrangeColor];
             cell.detailTextLabel.textColor = stColor;
-            cell.imageView.image = [UIImage systemImageNamed:@"arrow.triangle.2.circlepath"];
+            cell.imageView.image = [UIImage systemImageNamed:@"icloud.fill"];
             cell.imageView.tintColor = stColor;
             return cell;
         }
@@ -590,7 +527,61 @@
         return cell;
     }
 
-    // Section 2: Transform & Orientation
+    // Section 2: Advanced Controls (Visible ONLY when Virtual Camera is ON!)
+    if (indexPath.row == 0) {
+        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+
+        UILabel *lbl = [[UILabel alloc] init];
+        lbl.text = [NSString stringWithFormat:@"%@: %.0f%%", VCAMLoc(@"zoom_label"), cfg.zoom * 100.0];
+        lbl.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
+        lbl.translatesAutoresizingMaskIntoConstraints = NO;
+
+        UISlider *slider = [[UISlider alloc] init];
+        slider.minimumValue = 0.5f;
+        slider.maximumValue = 3.0f;
+        slider.value = (float)cfg.zoom;
+        slider.continuous = NO;
+        [slider addTarget:self action:@selector(onZoomSliderChanged:) forControlEvents:UIControlEventValueChanged];
+        slider.translatesAutoresizingMaskIntoConstraints = NO;
+
+        [cell.contentView addSubview:lbl];
+        [cell.contentView addSubview:slider];
+
+        [NSLayoutConstraint activateConstraints:@[
+            [lbl.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:10],
+            [lbl.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16],
+            [lbl.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16],
+
+            [slider.topAnchor constraintEqualToAnchor:lbl.bottomAnchor constant:4],
+            [slider.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16],
+            [slider.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16],
+            [slider.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-10],
+        ]];
+        return cell;
+    }
+
+    if (indexPath.row == 4) {
+        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+        cell.textLabel.text = VCAMLoc(@"reset_transform");
+        cell.textLabel.textColor = [UIColor systemBlueColor];
+        cell.imageView.image = [UIImage systemImageNamed:@"arrow.counterclockwise"];
+        cell.imageView.tintColor = [UIColor systemBlueColor];
+        return cell;
+    }
+
+    if (indexPath.row == 5) {
+        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        cell.textLabel.text = VCAMLoc(@"cloud_server_label");
+        cell.detailTextLabel.text = cfg.cloudServerURL ?: VCAMLoc(@"cloud_server_empty");
+        cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
+        cell.detailTextLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
+        cell.imageView.image = [UIImage systemImageNamed:@"globe"];
+        cell.imageView.tintColor = [UIColor systemIndigoColor];
+        return cell;
+    }
+
     UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
 
@@ -599,12 +590,12 @@
     NSInteger selected = 0;
     SEL action = NULL;
 
-    if (indexPath.row == 0) {
+    if (indexPath.row == 1) {
         title = VCAMLoc(@"scale_mode");
         items = @[ VCAMLoc(@"scale_fill"), VCAMLoc(@"scale_fit"), VCAMLoc(@"scale_stretch") ];
         selected = cfg.scaleMode;
         action = @selector(onScaleModeChanged:);
-    } else if (indexPath.row == 1) {
+    } else if (indexPath.row == 2) {
         title = VCAMLoc(@"rotation_mode");
         items = @[ VCAMLoc(@"rot_auto"), @"0°", @"90°", @"180°", @"270°" ];
         selected = cfg.rotationMode;
@@ -646,9 +637,18 @@
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    if (indexPath.section != 1 || indexPath.row == 0) return;
-
     VCAMConfig *cfg = [VCAMConfig shared];
+
+    if (indexPath.section == 2) {
+        if (indexPath.row == 4) {
+            [cfg resetTransform];
+        } else if (indexPath.row == 5) {
+            [self presentCloudServerURLPrompt];
+        }
+        return;
+    }
+
+    if (indexPath.section != 1 || indexPath.row == 0) return;
     VCAMDeliveryMode mode = cfg.deliveryMode;
 
     if (mode == VCAMDeliveryModeIPhone) {
@@ -685,21 +685,22 @@
 
     // Online (Cloudflare) mode actions
     switch (indexPath.row) {
-        case 2:
-            [self presentCloudServerURLPrompt];
-            break;
-        case 3:
+        case 1:
             [self presentCloudDeviceIdPrompt];
             break;
-        case 4:
+        case 2:
             [[VCAMCloudSync shared] syncNowWithForceReload:YES];
             break;
-        case 5:
+        case 3:
             [cfg clearSource];
             break;
         default:
             break;
     }
+}
+
+- (void)onZoomSliderChanged:(UISlider *)sender {
+    [VCAMConfig shared].zoom = (CGFloat)sender.value;
 }
 
 - (void)onDeliveryModeChanged:(UISegmentedControl *)sender {

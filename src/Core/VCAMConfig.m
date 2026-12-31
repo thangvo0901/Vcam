@@ -12,6 +12,9 @@ static NSString *const kVCAMKeyStreamURL          = @"com.vcam.cfg.streamURL";
 static NSString *const kVCAMKeyScaleMode          = @"com.vcam.cfg.scaleMode";
 static NSString *const kVCAMKeyRotationMode       = @"com.vcam.cfg.rotationMode";
 static NSString *const kVCAMKeyMirrorMode         = @"com.vcam.cfg.mirrorMode";
+static NSString *const kVCAMKeyZoom               = @"com.vcam.cfg.zoom";
+static NSString *const kVCAMKeyOffsetX            = @"com.vcam.cfg.offsetX";
+static NSString *const kVCAMKeyOffsetY            = @"com.vcam.cfg.offsetY";
 static NSString *const kVCAMKeyDeliveryMode       = @"com.vcam.cfg.deliveryMode";
 static NSString *const kVCAMKeyWebServerEnabled   = @"com.vcam.cfg.webServerEnabled";
 static NSString *const kVCAMKeyCloudSyncEnabled   = @"com.vcam.cfg.cloudSyncEnabled";
@@ -31,6 +34,9 @@ static NSString *const kVCAMKeyButtonPosY         = @"com.vcam.cfg.buttonPosY";
     VCAMScaleMode _scaleMode;
     VCAMRotationMode _rotationMode;
     VCAMMirrorMode _mirrorMode;
+    CGFloat _zoom;
+    CGFloat _offsetX;
+    CGFloat _offsetY;
     VCAMDeliveryMode _deliveryMode;
     BOOL _webServerEnabled;
     BOOL _cloudSyncEnabled;
@@ -86,6 +92,15 @@ static NSString *const kVCAMKeyButtonPosY         = @"com.vcam.cfg.buttonPosY";
     _scaleMode = (VCAMScaleMode)[defaults integerForKey:kVCAMKeyScaleMode];
     _rotationMode = (VCAMRotationMode)[defaults integerForKey:kVCAMKeyRotationMode];
     _mirrorMode = (VCAMMirrorMode)[defaults integerForKey:kVCAMKeyMirrorMode];
+
+    if ([defaults objectForKey:kVCAMKeyZoom] != nil) {
+        CGFloat z = (CGFloat)[defaults doubleForKey:kVCAMKeyZoom];
+        _zoom = MIN(MAX(z, 0.5), 3.0);
+    } else {
+        _zoom = 1.0;
+    }
+    _offsetX = MIN(MAX((CGFloat)[defaults doubleForKey:kVCAMKeyOffsetX], -0.85), 0.85);
+    _offsetY = MIN(MAX((CGFloat)[defaults doubleForKey:kVCAMKeyOffsetY], -0.85), 0.85);
 
     if ([defaults objectForKey:kVCAMKeyDeliveryMode] == nil) {
         _deliveryMode = VCAMDeliveryModeOnline; // Default to Online (Cloudflare Workers + R2)
@@ -265,6 +280,77 @@ static NSString *const kVCAMKeyButtonPosY         = @"com.vcam.cfg.buttonPosY";
     os_unfair_lock_unlock(&_lock);
 
     [[NSUserDefaults standardUserDefaults] setInteger:mirrorMode forKey:kVCAMKeyMirrorMode];
+    [self notifyConfigChanged:NO];
+}
+
+- (CGFloat)zoom {
+    os_unfair_lock_lock(&_lock);
+    CGFloat val = _zoom;
+    os_unfair_lock_unlock(&_lock);
+    return val;
+}
+
+- (void)setZoom:(CGFloat)zoom {
+    CGFloat clamped = MIN(MAX(zoom, 0.5), 3.0);
+    os_unfair_lock_lock(&_lock);
+    _zoom = clamped;
+    os_unfair_lock_unlock(&_lock);
+
+    [[NSUserDefaults standardUserDefaults] setDouble:(double)clamped forKey:kVCAMKeyZoom];
+    [self notifyConfigChanged:NO];
+}
+
+- (CGFloat)offsetX {
+    os_unfair_lock_lock(&_lock);
+    CGFloat val = _offsetX;
+    os_unfair_lock_unlock(&_lock);
+    return val;
+}
+
+- (void)setOffsetX:(CGFloat)offsetX {
+    CGFloat clamped = MIN(MAX(offsetX, -0.85), 0.85);
+    os_unfair_lock_lock(&_lock);
+    _offsetX = clamped;
+    os_unfair_lock_unlock(&_lock);
+
+    [[NSUserDefaults standardUserDefaults] setDouble:(double)clamped forKey:kVCAMKeyOffsetX];
+    [self notifyConfigChanged:NO];
+}
+
+- (CGFloat)offsetY {
+    os_unfair_lock_lock(&_lock);
+    CGFloat val = _offsetY;
+    os_unfair_lock_unlock(&_lock);
+    return val;
+}
+
+- (void)setOffsetY:(CGFloat)offsetY {
+    CGFloat clamped = MIN(MAX(offsetY, -0.85), 0.85);
+    os_unfair_lock_lock(&_lock);
+    _offsetY = clamped;
+    os_unfair_lock_unlock(&_lock);
+
+    [[NSUserDefaults standardUserDefaults] setDouble:(double)clamped forKey:kVCAMKeyOffsetY];
+    [self notifyConfigChanged:NO];
+}
+
+- (void)resetTransform {
+    os_unfair_lock_lock(&_lock);
+    _scaleMode = VCAMScaleModeAspectFill;
+    _rotationMode = VCAMRotationModeAuto;
+    _mirrorMode = VCAMMirrorModeAuto;
+    _zoom = 1.0;
+    _offsetX = 0.0;
+    _offsetY = 0.0;
+    os_unfair_lock_unlock(&_lock);
+
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    [defaults setInteger:VCAMScaleModeAspectFill forKey:kVCAMKeyScaleMode];
+    [defaults setInteger:VCAMRotationModeAuto forKey:kVCAMKeyRotationMode];
+    [defaults setInteger:VCAMMirrorModeAuto forKey:kVCAMKeyMirrorMode];
+    [defaults setDouble:1.0 forKey:kVCAMKeyZoom];
+    [defaults setDouble:0.0 forKey:kVCAMKeyOffsetX];
+    [defaults setDouble:0.0 forKey:kVCAMKeyOffsetY];
     [self notifyConfigChanged:NO];
 }
 
@@ -668,6 +754,10 @@ static NSString *const kVCAMKeyButtonPosY         = @"com.vcam.cfg.buttonPosY";
             @"cloud_st_synced":    @[ @"Đã kết nối • Sẵn sàng nhận từ Web", @"Connected • Ready for Web push" ],
             @"cloud_st_downloading":@[ @"Đang tải tệp mới từ Cloud...", @"Downloading new media from Cloud..." ],
             @"cloud_st_error":     @[ @"Lỗi kết nối máy chủ", @"Server connection error" ],
+            @"done":               @[ @"Xong", @"Done" ],
+            @"advanced_section":   @[ @"Tùy chỉnh nâng cao", @"Advanced Controls" ],
+            @"zoom_label":         @[ @"Thu phóng (Zoom)", @"Manual Zoom" ],
+            @"reset_transform":    @[ @"Đặt lại tâm & góc xoay", @"Reset Position & Rotation" ],
         };
     });
 

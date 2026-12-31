@@ -495,59 +495,48 @@ static BOOL VCAMIsYUVPixelFormat(OSType fmt) {
         img = [img imageByApplyingTransform:CGAffineTransformMakeTranslation(-ext.origin.x, -ext.origin.y)];
     }
 
-    // 1. Rotation (Auto or Manual)
-    VCAMRotationMode rotMode = cfg.rotationMode;
-    CGImagePropertyOrientation rotOrientation = kCGImagePropertyOrientationUp;
+    // 1. Determine sensor-space auto rotation (applied AFTER upright pan/zoom so X/Y always match screen!)
+    CGImagePropertyOrientation sensorRotOrientation = kCGImagePropertyOrientationUp;
+    if (!forPreviewLayer) {
+        BOOL targetIsLandscape = (targetSize.width > targetSize.height);
+        UIInterfaceOrientation uiOrient = [VCAMSessionState shared].lastKnownInterfaceOrientation;
+        BOOL uiIsPortrait = UIInterfaceOrientationIsPortrait(uiOrient);
 
-    if (rotMode == VCAMRotationModeAuto) {
-        if (!forPreviewLayer) {
-            BOOL targetIsLandscape = (targetSize.width > targetSize.height);
-            UIInterfaceOrientation uiOrient = [VCAMSessionState shared].lastKnownInterfaceOrientation;
-            BOOL uiIsPortrait = UIInterfaceOrientationIsPortrait(uiOrient);
-
-            // When the app leaves AVCaptureConnection unrotated (sensor-native landscape buffer W > H)
-            // while UI is in Portrait, pre-rotate upright content into sensor space so the app's
-            // downstream rotation displays our virtual frame completely upright!
-            if (uiIsPortrait && targetIsLandscape) {
-                if (cameraPosition == AVCaptureDevicePositionFront) {
-                    rotOrientation = connectionMirrored ? kCGImagePropertyOrientationLeft : kCGImagePropertyOrientationRight;
-                } else {
-                    rotOrientation = kCGImagePropertyOrientationLeft; // 90 deg CCW -> app rotates 90 deg CW to upright
-                }
-            } else if (!uiIsPortrait && !targetIsLandscape) {
-                // UI is Landscape but target buffer is Portrait
-                if (uiOrient == UIInterfaceOrientationLandscapeLeft) {
-                    rotOrientation = kCGImagePropertyOrientationRight;
-                } else {
-                    rotOrientation = kCGImagePropertyOrientationLeft;
-                }
-            } else if (uiOrient == UIInterfaceOrientationPortraitUpsideDown) {
-                rotOrientation = kCGImagePropertyOrientationDown;
+        if (uiIsPortrait && targetIsLandscape) {
+            if (cameraPosition == AVCaptureDevicePositionFront) {
+                sensorRotOrientation = connectionMirrored ? kCGImagePropertyOrientationLeft : kCGImagePropertyOrientationRight;
+            } else {
+                sensorRotOrientation = kCGImagePropertyOrientationLeft;
             }
-        }
-    } else {
-        switch (rotMode) {
-            case VCAMRotationMode90:
-                rotOrientation = kCGImagePropertyOrientationRight;
-                break;
-            case VCAMRotationMode180:
-                rotOrientation = kCGImagePropertyOrientationDown;
-                break;
-            case VCAMRotationMode270:
-                rotOrientation = kCGImagePropertyOrientationLeft;
-                break;
-            case VCAMRotationMode0:
-            default:
-                rotOrientation = kCGImagePropertyOrientationUp;
-                break;
+        } else if (!uiIsPortrait && !targetIsLandscape) {
+            if (uiOrient == UIInterfaceOrientationLandscapeLeft) {
+                sensorRotOrientation = kCGImagePropertyOrientationRight;
+            } else {
+                sensorRotOrientation = kCGImagePropertyOrientationLeft;
+            }
+        } else if (uiOrient == UIInterfaceOrientationPortraitUpsideDown) {
+            sensorRotOrientation = kCGImagePropertyOrientationDown;
         }
     }
 
-    if (rotOrientation != kCGImagePropertyOrientationUp) {
-        img = [img imageByApplyingOrientation:rotOrientation];
+    // Upright canvas dimensions (swapped if sensorRotOrientation rotates 90/270 deg)
+    BOOL swapsAxes = (sensorRotOrientation == kCGImagePropertyOrientationLeft ||
+                      sensorRotOrientation == kCGImagePropertyOrientationRight);
+    CGFloat uprightW = swapsAxes ? targetSize.height : targetSize.width;
+    CGFloat uprightH = swapsAxes ? targetSize.width  : targetSize.height;
+
+    // 2. Apply user manual rotation (0/90/180/270) in upright screen space
+    VCAMRotationMode rotMode = cfg.rotationMode;
+    CGImagePropertyOrientation userRot = kCGImagePropertyOrientationUp;
+    if (rotMode == VCAMRotationMode90)       userRot = kCGImagePropertyOrientationRight;
+    else if (rotMode == VCAMRotationMode180) userRot = kCGImagePropertyOrientationDown;
+    else if (rotMode == VCAMRotationMode270) userRot = kCGImagePropertyOrientationLeft;
+
+    if (userRot != kCGImagePropertyOrientationUp) {
+        img = [img imageByApplyingOrientation:userRot];
     }
 
-    // 2. Mirror / Flip (Auto or Manual)
+    // 3. Apply Mirror / Flip (Auto or Manual) in upright screen space
     VCAMMirrorMode mirrorMode = cfg.mirrorMode;
     if (mirrorMode == VCAMMirrorModeHorizontal) {
         img = [img imageByApplyingOrientation:kCGImagePropertyOrientationUpMirrored];
@@ -559,56 +548,82 @@ static BOOL VCAMIsYUVPixelFormat(OSType fmt) {
         }
     }
 
-    // Normalize origin after orientation/mirror
+    // Normalize origin after rotation/mirror
     ext = img.extent;
     if (ext.origin.x != 0 || ext.origin.y != 0) {
         img = [img imageByApplyingTransform:CGAffineTransformMakeTranslation(-ext.origin.x, -ext.origin.y)];
     }
 
-    // 3. Scale & Crop to exact targetSize
+    // 4. Base Scale & Crop into upright canvas (uprightW x uprightH)
     CGFloat srcW = img.extent.size.width;
     CGFloat srcH = img.extent.size.height;
-    CGFloat dstW = targetSize.width;
-    CGFloat dstH = targetSize.height;
     if (srcW <= 0 || srcH <= 0) {
         return img;
     }
 
-    CGRect targetRect = CGRectMake(0, 0, dstW, dstH);
+    CGRect uprightRect = CGRectMake(0, 0, uprightW, uprightH);
     VCAMScaleMode scaleMode = cfg.scaleMode;
 
     if (scaleMode == VCAMScaleModeStretch) {
-        CGFloat sx = dstW / srcW;
-        CGFloat sy = dstH / srcH;
+        CGFloat sx = uprightW / srcW;
+        CGFloat sy = uprightH / srcH;
         img = [img imageByApplyingTransform:CGAffineTransformMakeScale(sx, sy)];
-        img = [img imageByCroppingToRect:targetRect];
+        img = [img imageByCroppingToRect:uprightRect];
     } else if (scaleMode == VCAMScaleModeAspectFit) {
-        CGFloat scale = MIN(dstW / srcW, dstH / srcH);
+        CGFloat scale = MIN(uprightW / srcW, uprightH / srcH);
         CGFloat scaledW = srcW * scale;
         CGFloat scaledH = srcH * scale;
-        CGFloat tx = (dstW - scaledW) * 0.5;
-        CGFloat ty = (dstH - scaledH) * 0.5;
+        CGFloat tx = (uprightW - scaledW) * 0.5;
+        CGFloat ty = (uprightH - scaledH) * 0.5;
 
         CGAffineTransform t = CGAffineTransformMakeTranslation(tx, ty);
         t = CGAffineTransformScale(t, scale, scale);
         CIImage *scaled = [img imageByApplyingTransform:t];
 
-        CIImage *bg = [[CIImage imageWithColor:[CIColor blackColor]] imageByCroppingToRect:targetRect];
-        img = [[scaled imageByCompositingOverImage:bg] imageByCroppingToRect:targetRect];
+        CIImage *bg = [[CIImage imageWithColor:[CIColor blackColor]] imageByCroppingToRect:uprightRect];
+        img = [[scaled imageByCompositingOverImage:bg] imageByCroppingToRect:uprightRect];
     } else {
-        // VCAMScaleModeAspectFill: scale to cover and center-crop cleanly
-        CGFloat scale = MAX(dstW / srcW, dstH / srcH);
+        // VCAMScaleModeAspectFill
+        CGFloat scale = MAX(uprightW / srcW, uprightH / srcH);
         CGFloat scaledW = srcW * scale;
         CGFloat scaledH = srcH * scale;
-        CGFloat tx = (dstW - scaledW) * 0.5;
-        CGFloat ty = (dstH - scaledH) * 0.5;
+        CGFloat tx = (uprightW - scaledW) * 0.5;
+        CGFloat ty = (uprightH - scaledH) * 0.5;
 
         CGAffineTransform t = CGAffineTransformMakeTranslation(tx, ty);
         t = CGAffineTransformScale(t, scale, scale);
-        img = [[img imageByApplyingTransform:t] imageByCroppingToRect:targetRect];
+        img = [[img imageByApplyingTransform:t] imageByCroppingToRect:uprightRect];
     }
 
-    return img;
+    // 5. Apply Manual Grid Zoom & Pan (1:1 match with Web iPhone SE Preview!)
+    CGFloat zoom = cfg.zoom;
+    CGFloat offX = cfg.offsetX;
+    CGFloat offY = cfg.offsetY;
+    if (fabs(zoom - 1.0) > 0.001 || fabs(offX) > 0.001 || fabs(offY) > 0.001) {
+        CGFloat cx = uprightW * 0.5;
+        CGFloat cy = uprightH * 0.5;
+        // CoreImage Y points UP while Web/UIKit Y points DOWN -> negate offY for 1:1 visual match
+        CGAffineTransform panZoom = CGAffineTransformIdentity;
+        panZoom = CGAffineTransformTranslate(panZoom, cx + offX * uprightW, cy - offY * uprightH);
+        panZoom = CGAffineTransformScale(panZoom, zoom, zoom);
+        panZoom = CGAffineTransformTranslate(panZoom, -cx, -cy);
+
+        CIImage *moved = [img imageByApplyingTransform:panZoom];
+        CIImage *bg = [[CIImage imageWithColor:[CIColor blackColor]] imageByCroppingToRect:uprightRect];
+        img = [[moved imageByCompositingOverImage:bg] imageByCroppingToRect:uprightRect];
+    }
+
+    // 6. Rotate upright canvas into camera sensor buffer orientation if needed
+    if (sensorRotOrientation != kCGImagePropertyOrientationUp) {
+        img = [img imageByApplyingOrientation:sensorRotOrientation];
+    }
+
+    // Final safety origin & bounds clamp
+    ext = img.extent;
+    if (ext.origin.x != 0 || ext.origin.y != 0) {
+        img = [img imageByApplyingTransform:CGAffineTransformMakeTranslation(-ext.origin.x, -ext.origin.y)];
+    }
+    return [img imageByCroppingToRect:CGRectMake(0, 0, targetSize.width, targetSize.height)];
 }
 
 #pragma mark - CVPixelBufferPool Rendering (on _renderQueue)

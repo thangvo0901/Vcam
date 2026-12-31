@@ -265,11 +265,14 @@ static NSString *const kVCAMKeyLastCloudTargetKey = @"com.vcam.cloud.lastTargetK
     long long remoteMediaVer = [state[@"mediaVersion"] longLongValue];
     NSInteger remoteSourceType = [state[@"sourceType"] integerValue];
 
-    // 1. Apply transform / enable / stream / clear config updates
+    // 1. Apply transform / zoom / pan / enable / stream / clear config updates
     if (remoteCfgVer > _lastConfigVersion) {
         if (state[@"scaleMode"])    cfg.scaleMode = (VCAMScaleMode)[state[@"scaleMode"] integerValue];
         if (state[@"rotationMode"]) cfg.rotationMode = (VCAMRotationMode)[state[@"rotationMode"] integerValue];
         if (state[@"mirrorMode"])   cfg.mirrorMode = (VCAMMirrorMode)[state[@"mirrorMode"] integerValue];
+        if (state[@"zoom"] != nil)    cfg.zoom = (CGFloat)[state[@"zoom"] doubleValue];
+        if (state[@"offsetX"] != nil) cfg.offsetX = (CGFloat)[state[@"offsetX"] doubleValue];
+        if (state[@"offsetY"] != nil) cfg.offsetY = (CGFloat)[state[@"offsetY"] doubleValue];
 
         if (remoteSourceType == VCAMSourceTypeNone) {
             [cfg clearSource];

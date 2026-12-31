@@ -59,6 +59,9 @@ FOUNDATION_EXPORT NSNotificationName const VCAMMediaSourceDidChangeNotification;
 @property (nonatomic, assign) VCAMScaleMode scaleMode;
 @property (nonatomic, assign) VCAMRotationMode rotationMode;
 @property (nonatomic, assign) VCAMMirrorMode mirrorMode;
+@property (nonatomic, assign) CGFloat zoom;    // 0.50 .. 3.00 (default 1.0)
+@property (nonatomic, assign) CGFloat offsetX; // -0.85 .. +0.85 (normalized width fraction)
+@property (nonatomic, assign) CGFloat offsetY; // -0.85 .. +0.85 (normalized height fraction)
 @property (nonatomic, assign) VCAMDeliveryMode deliveryMode;
 @property (nonatomic, assign) BOOL webServerEnabled;
 @property (nonatomic, assign) BOOL cloudSyncEnabled;
@@ -85,6 +88,9 @@ FOUNDATION_EXPORT NSNotificationName const VCAMMediaSourceDidChangeNotification;
 
 /// Clears the current media source and disables replacement.
 - (void)clearSource;
+
+/// Resets scale, rotation, mirror, zoom, and pan offsets back to defaults.
+- (void)resetTransform;
 
 /// Localized string lookup using current VCAMLanguage (VI / EN).
 - (NSString *)localizedStringForKey:(NSString *)key;
