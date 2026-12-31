@@ -111,6 +111,9 @@ static NSString *const kVCAMKeyLastCloudTargetKey = @"com.vcam.cloud.lastTargetK
 }
 
 - (void)handleDidEnterBackground:(NSNotification *)note {
+    if ([VCAMConfig shared].processRole == VCAMProcessRoleSpringBoard) {
+        return; // SpringBoard Master Hub keeps Cloudflare Online sync active 24/7
+    }
     dispatch_async(_syncQueue, ^{
         self->_inBackground = YES;
         [self stopTimerOnQueue];

@@ -328,7 +328,7 @@
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     VCAMConfig *cfg = [VCAMConfig shared];
     switch (section) {
-        case 0: return 1; // Compact single power + live status row
+        case 0: return 2; // Row 0: Enable Virtual Camera (Global) + Row 1: Show Floating VCAM Button
         case 1: {
             switch (cfg.deliveryMode) {
                 case VCAMDeliveryModeIPhone:
@@ -369,8 +369,23 @@
     VCAMConfig *cfg = [VCAMConfig shared];
     VCAMSessionState *state = [VCAMSessionState shared];
 
-    // Section 0: Compact Power + Live Status Card
+    // Section 0: Compact Power + Floating Button Visibility Card
     if (indexPath.section == 0) {
+        if (indexPath.row == 1) {
+            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+            cell.selectionStyle = UITableViewCellSelectionStyleNone;
+            cell.textLabel.text = VCAMLoc(@"floating_button_toggle");
+            cell.textLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+            cell.imageView.image = [UIImage systemImageNamed:@"circle.circle.fill"];
+            cell.imageView.tintColor = cfg.floatingButtonEnabled ? [UIColor systemBlueColor] : [UIColor secondaryLabelColor];
+
+            UISwitch *sw = [[UISwitch alloc] init];
+            sw.on = cfg.floatingButtonEnabled;
+            [sw addTarget:self action:@selector(onFloatingButtonSwitchChanged:) forControlEvents:UIControlEventValueChanged];
+            cell.accessoryView = sw;
+            return cell;
+        }
+
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
         cell.textLabel.text = VCAMLoc(@"enable_vcam");
@@ -714,6 +729,10 @@
     [VCAMConfig shared].enabled = sender.on;
 }
 
+- (void)onFloatingButtonSwitchChanged:(UISwitch *)sender {
+    [VCAMConfig shared].floatingButtonEnabled = sender.on;
+}
+
 - (void)onScaleModeChanged:(UISegmentedControl *)sender {
     [VCAMConfig shared].scaleMode = (VCAMScaleMode)sender.selectedSegmentIndex;
 }
@@ -777,9 +796,31 @@
     [self presentViewController:alert animated:YES completion:nil];
 }
 
-#pragma mark - Media Picking (PHPickerViewController)
+#pragma mark - Media Picking (PHPickerViewController or VCAM.app handoff on SpringBoard)
+
+- (void)openVCAMHomeAppWithURLString:(NSString *)urlStr {
+    NSURL *url = [NSURL URLWithString:urlStr];
+    if (!url) return;
+    [self dismissViewControllerAnimated:YES completion:^{
+        if (self.onDismissBlock) {
+            self.onDismissBlock();
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIApplication *app = [UIApplication sharedApplication];
+            if ([app respondsToSelector:@selector(openURL:options:completionHandler:)]) {
+                [app openURL:url options:@{} completionHandler:nil];
+            }
+        });
+    }];
+}
 
 - (void)presentMediaPickerForVideo:(BOOL)isVideo {
+    if ([VCAMConfig shared].processRole == VCAMProcessRoleSpringBoard) {
+        // SpringBoard cannot reliably host PHPickerViewController; hand off cleanly to VCAM.app
+        [self openVCAMHomeAppWithURLString:(isVideo ? @"vcam://pick-video" : @"vcam://pick-image")];
+        return;
+    }
+
     _pickingVideo = isVideo;
     PHPickerConfiguration *config = [[PHPickerConfiguration alloc] init];
     config.selectionLimit = 1;
@@ -974,7 +1015,7 @@
     if (!_overlayWindow) {
         _overlayWindow = [[VCAMOverlayWindow alloc] initWithWindowScene:scene];
         _overlayWindow.frame = sceneBounds;
-        _overlayWindow.windowLevel = UIWindowLevelStatusBar + 100.0;
+        _overlayWindow.windowLevel = 2050.0; // Always above Home Screen & all apps
         _overlayWindow.backgroundColor = [UIColor clearColor];
         _overlayWindow.opaque = NO;
 
@@ -986,7 +1027,6 @@
 
         [self buildFloatingPillInView:_overlayRootVC.view];
         _overlayWindow.interactiveButtonView = _floatingPill;
-        _overlayWindow.hidden = NO;
     } else {
         if (_overlayWindow.windowScene != scene) {
             _overlayWindow.windowScene = scene;
@@ -994,9 +1034,6 @@
         if (!CGRectEqualToRect(_overlayWindow.frame, sceneBounds)) {
             _overlayWindow.frame = sceneBounds;
             _overlayRootVC.view.frame = _overlayWindow.bounds;
-        }
-        if (_overlayWindow.hidden) {
-            _overlayWindow.hidden = NO;
         }
         if (_floatingPill.superview != _overlayRootVC.view) {
             [_overlayRootVC.view addSubview:_floatingPill];
@@ -1059,13 +1096,21 @@
 
     [container addSubview:_floatingPill];
     [_floatingPill clampToSuperviewSafeArea];
+    [self updatePillAppearance];
     [self scheduleIdleDim];
 }
 
 - (void)updatePillAppearance {
     if (!_floatingPill) return;
     VCAMConfig *cfg = [VCAMConfig shared];
-    _floatingPill.hidden = NO;
+    BOOL showPill = cfg.floatingButtonEnabled;
+    BOOL sheetOpen = (_overlayRootVC.presentedViewController != nil);
+
+    _floatingPill.hidden = !showPill;
+    _overlayWindow.hidden = (!showPill && !sheetOpen);
+    if (!showPill) {
+        return;
+    }
 
     if (cfg.isEffectivelyActive) {
         NSString *sym = (cfg.sourceType == VCAMSourceTypeStreamURL) ? @"dot.radiowaves.left.and.right" : @"video.fill";
@@ -1120,6 +1165,7 @@
             }
         }
     }
+    [self updatePillAppearance];
     [self scheduleIdleDim];
 }
 

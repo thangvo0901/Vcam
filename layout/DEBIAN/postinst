@@ -1,0 +1,30 @@
+#!/bin/sh
+# Ensure shared global VCAM media directory exists with mobile ownership & world-read permissions
+mkdir -p /var/mobile/Media/VCAM >/dev/null 2>&1 || true
+chown -R mobile:mobile /var/mobile/Media/VCAM >/dev/null 2>&1 || true
+chmod 755 /var/mobile/Media/VCAM >/dev/null 2>&1 || true
+
+# Register VCAM.app on the iPhone Home Screen (supports both Dopamine Rootless & RootHide)
+UICACHE=""
+if command -v uicache >/dev/null 2>&1; then
+    UICACHE="$(command -v uicache)"
+elif [ -x /var/jb/usr/bin/uicache ]; then
+    UICACHE="/var/jb/usr/bin/uicache"
+elif [ -x /usr/bin/uicache ]; then
+    UICACHE="/usr/bin/uicache"
+fi
+
+if [ -n "$UICACHE" ]; then
+    PREFIX="$(dirname "$(dirname "$(dirname "$UICACHE")")")"
+    if [ "$PREFIX" = "/" ]; then PREFIX=""; fi
+    APP_PATH="${PREFIX}/Applications/VCAM.app"
+    if [ -d "$APP_PATH" ]; then
+        "$UICACHE" -p "$APP_PATH" >/dev/null 2>&1 || true
+    elif [ -d "/var/jb/Applications/VCAM.app" ]; then
+        "$UICACHE" -p "/var/jb/Applications/VCAM.app" >/dev/null 2>&1 || true
+    elif [ -d "/Applications/VCAM.app" ]; then
+        "$UICACHE" -p "/Applications/VCAM.app" >/dev/null 2>&1 || true
+    fi
+fi
+
+exit 0

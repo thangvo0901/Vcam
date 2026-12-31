@@ -1,0 +1,17 @@
+#!/bin/sh
+UICACHE=""
+if command -v uicache >/dev/null 2>&1; then
+    UICACHE="$(command -v uicache)"
+elif [ -x /var/jb/usr/bin/uicache ]; then
+    UICACHE="/var/jb/usr/bin/uicache"
+elif [ -x /usr/bin/uicache ]; then
+    UICACHE="/usr/bin/uicache"
+fi
+
+if [ -n "$UICACHE" ]; then
+    PREFIX="$(dirname "$(dirname "$(dirname "$UICACHE")")")"
+    if [ "$PREFIX" = "/" ]; then PREFIX=""; fi
+    "$UICACHE" -u "${PREFIX}/Applications/VCAM.app" >/dev/null 2>&1 || true
+fi
+
+exit 0

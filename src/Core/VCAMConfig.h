@@ -3,6 +3,12 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+typedef NS_ENUM(NSInteger, VCAMProcessRole) {
+    VCAMProcessRoleClientApp = 0,     // Camera.app, App Store apps, WebKit.GPU
+    VCAMProcessRoleSpringBoard = 1,   // com.apple.springboard (Master Hub + Global Floating UI)
+    VCAMProcessRoleStandaloneApp = 2, // com.vcam.app (Home Screen App)
+};
+
 typedef NS_ENUM(NSInteger, VCAMSourceType) {
     VCAMSourceTypeNone = 0,
     VCAMSourceTypeVideo = 1,
@@ -42,6 +48,13 @@ typedef NS_ENUM(NSInteger, VCAMLanguage) {
     VCAMLanguageEnglish = 1,
 };
 
+/// Darwin cross-process notification posted whenever global VCAM config/media changes.
+FOUNDATION_EXPORT NSString *const VCAMDarwinConfigChangedNotification;
+
+/// Shared system-wide storage directory & config JSON path (readable/writable by SpringBoard & VCAM.app).
+FOUNDATION_EXPORT NSString *const VCAMSharedStorageDirectory;
+FOUNDATION_EXPORT NSString *const VCAMSharedConfigFilePath;
+
 /// Posted whenever VCAM configuration or active media source changes.
 FOUNDATION_EXPORT NSNotificationName const VCAMConfigDidChangeNotification;
 
@@ -52,9 +65,14 @@ FOUNDATION_EXPORT NSNotificationName const VCAMMediaSourceDidChangeNotification;
 
 @property (class, readonly, strong) VCAMConfig *shared;
 
+@property (nonatomic, readonly) VCAMProcessRole processRole;
+
 @property (nonatomic, assign) BOOL enabled;
+@property (nonatomic, assign) BOOL floatingButtonEnabled; // Global floating button on SpringBoard (default YES)
 @property (nonatomic, assign) VCAMSourceType sourceType;
 @property (nonatomic, copy, nullable) NSString *mediaPath;
+@property (nonatomic, copy, nullable) NSString *mediaFileName;
+@property (nonatomic, assign) uint64_t mediaVersion;
 @property (nonatomic, copy, nullable) NSString *streamURLString;
 @property (nonatomic, assign) VCAMScaleMode scaleMode;
 @property (nonatomic, assign) VCAMRotationMode rotationMode;
@@ -73,8 +91,17 @@ FOUNDATION_EXPORT NSNotificationName const VCAMMediaSourceDidChangeNotification;
 /// Returns YES if enabled AND a valid media source (existing file or non-empty URL) is configured.
 @property (nonatomic, readonly) BOOL isEffectivelyActive;
 
-/// App-sandboxed persistent directory for imported VCAM media (100% RootHide/Rootless sandbox safe).
+/// Persistent directory for VCAM media (shared /var/mobile/Media/VCAM on SpringBoard, sandbox cache on ClientApp).
 - (NSString *)storageDirectoryPath;
+
+/// Reloads global shared config.json (used by SpringBoard when VCAM.app modifies shared settings).
+- (void)reloadFromSharedConfigIfNewer;
+
+/// Applies a global snapshot fetched by VCAMGlobalClientSync on ClientApps (in-memory only).
+- (void)applyGlobalSnapshot:(NSDictionary *)snapshot resolvedMediaPath:(nullable NSString *)resolvedMediaPath;
+
+/// Serializes current global config to a dictionary (used for shared JSON & /api/status).
+- (NSDictionary *)exportGlobalDictionary;
 
 /// Imports a local video file from a temporary picker URL into persistent storage and activates Video source.
 - (BOOL)importVideoFromURL:(NSURL *)sourceURL error:(NSError *_Nullable *_Nullable)error;

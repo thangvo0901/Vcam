@@ -1,9 +1,11 @@
 #import "VCAMWebServer.h"
 #import "VCAMConfig.h"
 #import "VCAMSessionState.h"
+#import "VCAMCloudSync.h"
 #import <UIKit/UIKit.h>
 #import <os/lock.h>
 #import <sys/socket.h>
+#import <sys/stat.h>
 #import <netinet/in.h>
 #import <arpa/inet.h>
 #import <ifaddrs.h>
@@ -88,6 +90,7 @@ static NSDictionary<NSString *, NSString *> *VCAMParseQueryString(NSString *quer
     int _listenSocket;
     uint16_t _port;
     BOOL _running;
+    BOOL _boundToLAN;
     dispatch_queue_t _acceptQueue;
     dispatch_queue_t _workerQueue;
 }
@@ -147,9 +150,12 @@ static NSDictionary<NSString *, NSString *> *VCAMParseQueryString(NSString *quer
 }
 
 - (nullable NSString *)serverURLString {
-    if (!self.isRunning) return nil;
-    uint16_t p = self.port;
-    if (p == 0) return nil;
+    os_unfair_lock_lock(&_lock);
+    BOOL running = _running;
+    BOOL lan = _boundToLAN;
+    uint16_t p = _port;
+    os_unfair_lock_unlock(&_lock);
+    if (!running || !lan || p == 0) return nil;
     NSString *ip = [VCAMWebServer localLANIPAddress];
     if (ip.length == 0) {
         return [NSString stringWithFormat:@"http://127.0.0.1:%u (USB)", p];
@@ -201,8 +207,30 @@ static NSDictionary<NSString *, NSString *> *VCAMParseQueryString(NSString *quer
 
 - (void)syncWithConfig {
     VCAMConfig *cfg = [VCAMConfig shared];
-    if (cfg.deliveryMode == VCAMDeliveryModeWiFi && cfg.webServerEnabled) {
-        [self startServer];
+    BOOL isSpringBoard = (cfg.processRole == VCAMProcessRoleSpringBoard);
+    BOOL wantLAN = (cfg.deliveryMode == VCAMDeliveryModeWiFi && cfg.webServerEnabled);
+
+    if (isSpringBoard) {
+        // SpringBoard Master Hub stays alive 24/7 on port 8899:
+        // - Wi-Fi mode: 0.0.0.0 (LAN + USB + Loopback)
+        // - Online / iPhone mode: 127.0.0.1 (Loopback-only for sandboxed ClientApps & VCAM.app)
+        os_unfair_lock_lock(&_lock);
+        BOOL runningNow = _running;
+        BOOL currentlyLAN = _boundToLAN;
+        os_unfair_lock_unlock(&_lock);
+
+        if (runningNow && currentlyLAN == wantLAN) {
+            return;
+        }
+        if (runningNow) {
+            [self stopServer];
+        }
+        [self startServerWithLAN:wantLAN];
+        return;
+    }
+
+    if (wantLAN) {
+        [self startServerWithLAN:YES];
     } else {
         [self stopServer];
     }
@@ -213,7 +241,9 @@ static NSDictionary<NSString *, NSString *> *VCAMParseQueryString(NSString *quer
 }
 
 - (void)handleAppDidEnterBackground:(NSNotification *)note {
-    // Release listening socket cleanly when app suspends to avoid iOS background socket kills
+    if ([VCAMConfig shared].processRole == VCAMProcessRoleSpringBoard) {
+        return; // SpringBoard Master Hub stays alive 24/7
+    }
     [self stopServer];
 }
 
@@ -222,6 +252,12 @@ static NSDictionary<NSString *, NSString *> *VCAMParseQueryString(NSString *quer
 }
 
 - (BOOL)startServer {
+    VCAMConfig *cfg = [VCAMConfig shared];
+    BOOL wantLAN = (cfg.deliveryMode == VCAMDeliveryModeWiFi && cfg.webServerEnabled);
+    return [self startServerWithLAN:wantLAN];
+}
+
+- (BOOL)startServerWithLAN:(BOOL)bindLAN {
     os_unfair_lock_lock(&_lock);
     if (_running && _listenSocket >= 0) {
         os_unfair_lock_unlock(&_lock);
@@ -243,7 +279,7 @@ static NSDictionary<NSString *, NSString *> *VCAMParseQueryString(NSString *quer
         memset(&addr, 0, sizeof(addr));
         addr.sin_len = sizeof(addr);
         addr.sin_family = AF_INET;
-        addr.sin_addr.s_addr = htonl(INADDR_ANY);
+        addr.sin_addr.s_addr = htonl(bindLAN ? INADDR_ANY : INADDR_LOOPBACK);
         addr.sin_port = htons(candidate);
 
         if (bind(s, (struct sockaddr *)&addr, sizeof(addr)) == 0 && listen(s, 16) == 0) {
@@ -263,6 +299,7 @@ static NSDictionary<NSString *, NSString *> *VCAMParseQueryString(NSString *quer
     _listenSocket = sock;
     _port = boundPort;
     _running = YES;
+    _boundToLAN = bindLAN;
     os_unfair_lock_unlock(&_lock);
 
     [self postStateChanged];
@@ -376,11 +413,15 @@ static NSDictionary<NSString *, NSString *> *VCAMParseQueryString(NSString *quer
     }
 
     CGSize res = state.targetResolution;
+    VCAMCloudSync *cloud = [VCAMCloudSync shared];
     return @{
         @"enabled": @(cfg.enabled),
+        @"floatingButtonEnabled": @(cfg.floatingButtonEnabled),
         @"active": @(cfg.isEffectivelyActive),
         @"sourceType": @(cfg.sourceType),
         @"sourceName": sourceName,
+        @"mediaFileName": cfg.mediaFileName ?: @"",
+        @"mediaVersion": @(cfg.mediaVersion),
         @"streamURL": cfg.streamURLString ?: @"",
         @"scaleMode": @(cfg.scaleMode),
         @"rotationMode": @(cfg.rotationMode),
@@ -388,6 +429,13 @@ static NSDictionary<NSString *, NSString *> *VCAMParseQueryString(NSString *quer
         @"zoom": @(cfg.zoom),
         @"offsetX": @(cfg.offsetX),
         @"offsetY": @(cfg.offsetY),
+        @"deliveryMode": @(cfg.deliveryMode),
+        @"webServerEnabled": @(cfg.webServerEnabled),
+        @"cloudSyncEnabled": @(cfg.cloudSyncEnabled),
+        @"cloudServerURL": cfg.cloudServerURL ?: @"",
+        @"cloudDeviceId": cfg.cloudDeviceId ?: @"",
+        @"cloudStatus": @(cloud.status),
+        @"cloudStatusText": cloud.statusText ?: @"",
         @"language": @(cfg.language),
         @"cameraPosition": camStr,
         @"cameraRunning": @(state.cameraRunning),
@@ -476,6 +524,35 @@ static NSDictionary<NSString *, NSString *> *VCAMParseQueryString(NSString *quer
         return;
     }
 
+    if ([method isEqualToString:@"GET"] && [path isEqualToString:@"/api/media"]) {
+        [self handleMediaDownloadOnSocket:sock];
+        return;
+    }
+
+    if ([method isEqualToString:@"POST"] && [path isEqualToString:@"/api/telemetry"]) {
+        NSData *body = [self readSmallBodyOnSocket:sock contentLength:contentLength initialChunk:initialBodyChunk];
+        NSDictionary *json = body ? [NSJSONSerialization JSONObjectWithData:body options:0 error:nil] : nil;
+        if ([json isKindOfClass:[NSDictionary class]]) {
+            VCAMSessionState *st = [VCAMSessionState shared];
+            NSString *cam = [json[@"cameraPosition"] isKindOfClass:[NSString class]] ? json[@"cameraPosition"] : @"idle";
+            if ([cam isEqualToString:@"front"]) st.cameraPosition = AVCaptureDevicePositionFront;
+            else if ([cam isEqualToString:@"back"]) st.cameraPosition = AVCaptureDevicePositionBack;
+            else st.cameraPosition = AVCaptureDevicePositionUnspecified;
+
+            st.cameraRunning = [json[@"cameraRunning"] boolValue];
+            NSInteger tw = [json[@"targetWidth"] integerValue];
+            NSInteger th = [json[@"targetHeight"] integerValue];
+            if (tw > 0 && th > 0) {
+                st.targetResolution = CGSizeMake((CGFloat)tw, (CGFloat)th);
+            }
+            if (json[@"pixelFormat"] != nil) {
+                st.targetPixelFormat = (OSType)[json[@"pixelFormat"] unsignedIntValue];
+            }
+        }
+        [self sendJSON:@{@"ok": @YES} statusCode:200 onSocket:sock];
+        return;
+    }
+
     if ([method isEqualToString:@"POST"] && [path isEqualToString:@"/api/upload"]) {
         [self handleUploadOnSocket:sock
                              query:query
@@ -493,14 +570,15 @@ static NSDictionary<NSString *, NSString *> *VCAMParseQueryString(NSString *quer
             return;
         }
         VCAMConfig *cfg = [VCAMConfig shared];
-        if (json[@"enabled"])            cfg.enabled = [json[@"enabled"] boolValue];
-        if (json[@"scaleMode"])          cfg.scaleMode = (VCAMScaleMode)[json[@"scaleMode"] integerValue];
-        if (json[@"rotationMode"])       cfg.rotationMode = (VCAMRotationMode)[json[@"rotationMode"] integerValue];
-        if (json[@"mirrorMode"])         cfg.mirrorMode = (VCAMMirrorMode)[json[@"mirrorMode"] integerValue];
-        if (json[@"zoom"] != nil)        cfg.zoom = (CGFloat)[json[@"zoom"] doubleValue];
-        if (json[@"offsetX"] != nil)     cfg.offsetX = (CGFloat)[json[@"offsetX"] doubleValue];
-        if (json[@"offsetY"] != nil)     cfg.offsetY = (CGFloat)[json[@"offsetY"] doubleValue];
-        if (json[@"language"])           cfg.language = (VCAMLanguage)[json[@"language"] integerValue];
+        if (json[@"enabled"] != nil)               cfg.enabled = [json[@"enabled"] boolValue];
+        if (json[@"floatingButtonEnabled"] != nil) cfg.floatingButtonEnabled = [json[@"floatingButtonEnabled"] boolValue];
+        if (json[@"scaleMode"] != nil)             cfg.scaleMode = (VCAMScaleMode)[json[@"scaleMode"] integerValue];
+        if (json[@"rotationMode"] != nil)          cfg.rotationMode = (VCAMRotationMode)[json[@"rotationMode"] integerValue];
+        if (json[@"mirrorMode"] != nil)            cfg.mirrorMode = (VCAMMirrorMode)[json[@"mirrorMode"] integerValue];
+        if (json[@"zoom"] != nil)                  cfg.zoom = (CGFloat)[json[@"zoom"] doubleValue];
+        if (json[@"offsetX"] != nil)               cfg.offsetX = (CGFloat)[json[@"offsetX"] doubleValue];
+        if (json[@"offsetY"] != nil)               cfg.offsetY = (CGFloat)[json[@"offsetY"] doubleValue];
+        if (json[@"language"] != nil)              cfg.language = (VCAMLanguage)[json[@"language"] integerValue];
 
         [self sendJSON:@{@"ok": @YES, @"status": [self currentStatusDictionary]} statusCode:200 onSocket:sock];
         return;
@@ -525,6 +603,49 @@ static NSDictionary<NSString *, NSString *> *VCAMParseQueryString(NSString *quer
     }
 
     [self sendJSON:@{@"ok": @NO, @"error": @"Not Found"} statusCode:404 onSocket:sock];
+}
+
+- (void)handleMediaDownloadOnSocket:(int)sock {
+    VCAMConfig *cfg = [VCAMConfig shared];
+    NSString *path = cfg.mediaPath;
+    if (path.length == 0) {
+        [self sendJSON:@{@"ok": @NO, @"error": @"No media"} statusCode:404 onSocket:sock];
+        return;
+    }
+
+    struct stat st;
+    if (stat(path.fileSystemRepresentation, &st) != 0 || st.st_size <= 0) {
+        [self sendJSON:@{@"ok": @NO, @"error": @"File missing"} statusCode:404 onSocket:sock];
+        return;
+    }
+
+    int fd = open(path.fileSystemRepresentation, O_RDONLY);
+    if (fd < 0) {
+        [self sendJSON:@{@"ok": @NO, @"error": @"Cannot open file"} statusCode:500 onSocket:sock];
+        return;
+    }
+
+    NSString *header = [NSString stringWithFormat:
+        @"HTTP/1.1 200 OK\r\n"
+         "Content-Type: application/octet-stream\r\n"
+         "Content-Length: %lld\r\n"
+         "Cache-Control: no-store\r\n"
+         "Connection: close\r\n\r\n",
+        (long long)st.st_size];
+    NSData *headerData = [header dataUsingEncoding:NSUTF8StringEncoding];
+    if (VCAMSendAll(sock, headerData.bytes, headerData.length)) {
+        uint8_t buf[65536];
+        while (YES) {
+            ssize_t n = read(fd, buf, sizeof(buf));
+            if (n < 0) {
+                if (errno == EINTR) continue;
+                break;
+            }
+            if (n == 0) break;
+            if (!VCAMSendAll(sock, buf, (size_t)n)) break;
+        }
+    }
+    close(fd);
 }
 
 - (nullable NSData *)readSmallBodyOnSocket:(int)sock contentLength:(uint64_t)contentLength initialChunk:(NSData *)initialChunk {

@@ -1,8 +1,8 @@
 Package: com.vcam.virtualcamera
 Name: VCAM
-Version: 2.3.0
+Version: 2.4.0
 Architecture: iphoneos-arm
-Description: Modern Virtual Camera tweak for iPhone SE 2 & iOS 15-26 (RootHide & Rootless). Minimalist UI, Cloudflare Online Cloud Relay with live iPhone SE 3x3 grid preview & manual drag/zoom, local video/image/URL stream, and GPU orientation/resize/crop.
+Description: Global Virtual Camera Tweak + Home Screen App (VCAM.app) for iPhone SE 2 & iOS 15-26 (RootHide & Rootless). Applies globally to Apple Camera, Safari WebRTC & all apps with one shared Device ID, always-on toggleable SpringBoard floating button, and Cloudflare Online live 3x3 grid preview.
 Maintainer: VCAM Dev
 Author: VCAM Dev
 Section: Tweaks

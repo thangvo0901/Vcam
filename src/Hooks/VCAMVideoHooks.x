@@ -6,6 +6,7 @@
 #import "VCAMConfig.h"
 #import "VCAMSessionState.h"
 #import "VCAMFrameProvider.h"
+#import "VCAMGlobalClientSync.h"
 
 // Forward declarations so the tweak compiles cleanly on iOS 16.x SDKs
 // while invoking native iOS 17-26 APIs dynamically at runtime.
@@ -343,6 +344,8 @@ static void VCAMHookVideoDataOutputDelegate(id<AVCaptureVideoDataOutputSampleBuf
     state.cameraRunning = YES;
     [state registerSession:self];
     [state refreshInterfaceOrientationOnMainThread];
+    [[VCAMGlobalClientSync shared] syncNow];
+    [[VCAMGlobalClientSync shared] pushTelemetryNow];
     [[VCAMFrameProvider shared] resumePlayback];
 
     %orig;

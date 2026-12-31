@@ -4,6 +4,7 @@
 #import "VCAMFrameProvider.h"
 #import "VCAMWebServer.h"
 #import "VCAMCloudSync.h"
+#import "VCAMGlobalClientSync.h"
 #import "VCAMFloatingUI.h"
 
 #ifdef __cplusplus
@@ -17,42 +18,60 @@ void VCAMInitPhotoHooks(void);
 }
 #endif
 
-static BOOL VCAMShouldLoadInCurrentProcess(void) {
+typedef NS_ENUM(NSInteger, VCAMInjectionMode) {
+    VCAMInjectionModeSkip = 0,
+    VCAMInjectionModeSpringBoardMaster = 1,
+    VCAMInjectionModeClientCamera = 2,
+};
+
+static VCAMInjectionMode VCAMResolveInjectionMode(void) {
     NSBundle *mainBundle = [NSBundle mainBundle];
     NSString *bundlePath = mainBundle.bundlePath ?: @"";
     NSString *bundleID = mainBundle.bundleIdentifier ?: @"";
 
-    // Must be an actual .app bundle and never an app extension (.appex)
-    if (![bundlePath hasSuffix:@".app"] || [bundlePath containsString:@".appex"]) {
-        return NO;
+    // 1. SpringBoard acts as the single 24/7 Master Hub (Global Floating Button + Cloud/Wi-Fi Hub)
+    if ([bundleID isEqualToString:@"com.apple.springboard"]) {
+        return VCAMInjectionModeSpringBoardMaster;
     }
 
-    // CRITICAL for iOS 17-26: Block all system UI host/service .app bundles under /System/Library/
-    // (e.g. InputUI.app, PhotosUIService.app, PosterBoard.app, ContinuityCaptureShieldUI.app)
-    // which otherwise spawn a second unclickable floating button overlaid on top of user apps!
+    // 2. Skip our own Home Screen app (VCAM.app runs completely standalone with zero symbol conflicts)
+    if ([bundleID isEqualToString:@"com.vcam.app"]) {
+        return VCAMInjectionModeSkip;
+    }
+
+    // 3. Support Safari / WKWebView WebRTC camera capture process (com.apple.WebKit.GPU)
+    if ([bundleID isEqualToString:@"com.apple.WebKit.GPU"] ||
+        [bundlePath containsString:@"com.apple.WebKit.GPU.xpc"]) {
+        return VCAMInjectionModeClientCamera;
+    }
+
+    // 4. Must be an actual .app bundle and never an app extension (.appex)
+    if (![bundlePath hasSuffix:@".app"] || [bundlePath containsString:@".appex"]) {
+        return VCAMInjectionModeSkip;
+    }
+
+    // Block all system UI host/service .app bundles under /System/Library/
     if ([bundlePath hasPrefix:@"/System/Library/"] ||
         [bundlePath hasPrefix:@"/private/System/Library/"] ||
         [bundlePath containsString:@"/CoreServices/"] ||
         [bundlePath containsString:@"/PrivateFrameworks/"] ||
         [bundlePath containsString:@"/Frameworks/"]) {
-        return NO;
+        return VCAMInjectionModeSkip;
     }
 
-    // Only allow standard user/App Store apps or regular Apple apps under /Applications/
-    BOOL isUserApp = ([bundlePath containsString:@"/Bundle/Application/"] ||
-                      [bundlePath hasPrefix:@"/Applications/"] ||
-                      [bundlePath hasPrefix:@"/private/var/staged_system_apps/"] ||
-                      [bundlePath hasPrefix:@"/var/staged_system_apps/"]);
-    if (!isUserApp) {
-        return NO;
+    // Allow standard user/App Store apps and regular Apple apps (including Apple Camera)
+    BOOL isUserOrAppleApp = ([bundlePath containsString:@"/Bundle/Application/"] ||
+                             [bundlePath hasPrefix:@"/Applications/"] ||
+                             [bundlePath hasPrefix:@"/private/var/staged_system_apps/"] ||
+                             [bundlePath hasPrefix:@"/var/staged_system_apps/"]);
+    if (!isUserOrAppleApp) {
+        return VCAMInjectionModeSkip;
     }
 
-    // Exclude system utility/jailbreak manager apps that never need a virtual camera overlay
     static NSSet<NSString *> *excludedBundles = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         excludedBundles = [NSSet setWithArray:@[
-            @"com.apple.springboard",
             @"com.apple.backboardd",
             @"com.apple.Preferences",
             @"com.apple.Spotlight",
@@ -71,27 +90,34 @@ static BOOL VCAMShouldLoadInCurrentProcess(void) {
     });
 
     if (bundleID.length > 0 && [excludedBundles containsObject:bundleID]) {
-        return NO;
+        return VCAMInjectionModeSkip;
     }
 
-    return YES;
+    return VCAMInjectionModeClientCamera;
 }
 
 %ctor {
     @autoreleasepool {
-        if (!VCAMShouldLoadInCurrentProcess()) {
+        VCAMInjectionMode mode = VCAMResolveInjectionMode();
+        if (mode == VCAMInjectionModeSkip) {
             return;
         }
 
-        // Initialize core singletons
+        if (mode == VCAMInjectionModeSpringBoardMaster) {
+            // Single 24/7 Master Hub: Global Config, Local/LAN Hub, Cloudflare Online Sync, Global Floating Button
+            (void)[VCAMConfig shared];
+            [[VCAMWebServer shared] syncWithConfig];
+            [[VCAMCloudSync shared] syncWithConfig];
+            VCAMInitFloatingUI();
+            return;
+        }
+
+        // Client Camera App (Apple Camera, Zalo, TikTok, Messenger, Safari WebKit.GPU, etc.)
+        // Zero duplicate floating buttons, zero duplicate network polling — syncs instantly from Master Hub!
         (void)[VCAMConfig shared];
         (void)[VCAMFrameProvider shared];
-        [[VCAMWebServer shared] syncWithConfig];
-        [[VCAMCloudSync shared] syncWithConfig];
-
-        // Activate modular Logos hooks & pure UIKit floating controller
+        [[VCAMGlobalClientSync shared] start];
         VCAMInitVideoHooks();
         VCAMInitPhotoHooks();
-        VCAMInitFloatingUI();
     }
 }
