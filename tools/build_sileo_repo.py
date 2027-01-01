@@ -416,6 +416,7 @@ def build_index_html(
     for entry in entries:
         fname = entry.get("Filename", "")
         arch = entry.get("Architecture", "")
+        entry_name = html.escape(entry.get("Name") or entry.get("Package") or name)
         ver = entry.get("Version", version)
         size_val = int(entry.get("Size", "0") or 0)
         label = html.escape(arch_label(arch))
@@ -424,7 +425,7 @@ def build_index_html(
             f"""
             <div class="deb-item">
               <div>
-                <div class="deb-title">{name} <span class="badge">{label}</span></div>
+                <div class="deb-title">{entry_name} <span class="badge">{label}</span></div>
                 <div class="deb-meta">{deb_name} · v{html.escape(ver)} · {format_size(size_val)}</div>
               </div>
               <a class="btn-small" href="{html.escape(fname)}">Tải .deb</a>
@@ -607,6 +608,7 @@ def main() -> int:
     (out_dir / ".nojekyll").write_text("", encoding="utf-8")
 
     packages_text = generate_packages_index(out_dir, copied_debs)
+    packages_text = packages_text.replace("\r\n", "\n").replace("\r", "\n")
     packages_bytes = packages_text.encode("utf-8")
     (out_dir / "Packages").write_bytes(packages_bytes)
     (out_dir / "Packages.gz").write_bytes(gzip.compress(packages_bytes, compresslevel=9))

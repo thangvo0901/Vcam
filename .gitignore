@@ -4,6 +4,7 @@ dist_debs/
 repo_site/
 __pycache__/
 *.deb
+!repo_debs/*.deb
 *.dylib
 *.exe
 .DS_Store

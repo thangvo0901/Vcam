@@ -3,6 +3,8 @@ name: Build VCAM & Publish Sileo Repo (GitHub Pages)
 on:
   push:
     branches: [ "main", "master" ]
+    paths-ignore:
+      - "repo_debs/**"
   pull_request:
     branches: [ "main", "master" ]
   workflow_dispatch:
@@ -94,6 +96,13 @@ jobs:
         with:
           name: VCAM-SE2-debs
           path: dist_debs
+
+      - name: Include extra repo .deb packages (repo_debs/)
+        run: |
+          if compgen -G "repo_debs/*.deb" > /dev/null; then
+            cp -v repo_debs/*.deb dist_debs/
+          fi
+          ls -lh dist_debs/
 
       - name: Install APT repo tools (dpkg-dev, zstd)
         run: |

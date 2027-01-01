@@ -1,6 +1,10 @@
 name: Fast Publish Sileo Repo (GitHub Pages)
 
 on:
+  push:
+    branches: [ "main", "master" ]
+    paths:
+      - "repo_debs/**"
   workflow_dispatch:
 
 permissions:
@@ -37,6 +41,9 @@ jobs:
                   print("Downloading", a["name"])
                   urllib.request.urlretrieve(a["browser_download_url"], dst)
           '
+          if compgen -G "repo_debs/*.deb" > /dev/null; then
+            cp -v repo_debs/*.deb dist_debs/
+          fi
           ls -lh dist_debs/
 
       - name: Install APT repo tools (dpkg-dev, zstd)
