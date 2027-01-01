@@ -29,9 +29,14 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Download latest release .deb packages
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p dist_debs
-          curl -fsSL "https://api.github.com/repos/thangvo0901/vcam/releases/latest" > rel.json
+          curl -fsSL \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/thangvo0901/vcam/releases/latest" > rel.json
           python3 -c '
           import json, urllib.request, os
           rel = json.load(open("rel.json"))
